@@ -28,6 +28,10 @@ import com.bolsofacil.app.ui.screens.analytics.AnalyticsScreen
 import com.bolsofacil.app.ui.screens.analytics.AnalyticsViewModel
 import com.bolsofacil.app.ui.screens.categories.CategoriesScreen
 import com.bolsofacil.app.ui.screens.categories.CategoriesViewModel
+import com.bolsofacil.app.ui.screens.cloud.CloudHubViewModel
+import com.bolsofacil.app.ui.screens.cloud.CloudSyncScreen
+import com.bolsofacil.app.ui.screens.cloud.FamilyMobileScreen
+import com.bolsofacil.app.ui.screens.cloud.FeedMobileScreen
 import com.bolsofacil.app.ui.screens.dashboard.DashboardScreen
 import com.bolsofacil.app.ui.screens.dashboard.DashboardViewModel
 import com.bolsofacil.app.ui.screens.receipts.ReceiptGalleryScreen
@@ -66,6 +70,14 @@ fun BolsoFacilNavHost(
             restoreState = true
         }
     }
+
+    val cloudHubVm: CloudHubViewModel = viewModel(
+        factory = CloudHubViewModel.Factory(
+            repository = container.repository,
+            preferencesManager = container.preferencesManager,
+            apiClient = container.apiClient,
+        ),
+    )
 
     Scaffold(
         bottomBar = {
@@ -126,11 +138,18 @@ fun BolsoFacilNavHost(
                     )
                 }
 
-                composable(AppRoutes.ANALYTICS) {
-                    val vm: AnalyticsViewModel = viewModel(
-                        factory = AnalyticsViewModel.Factory(repository = container.repository),
+                composable(AppRoutes.FAMILY) {
+                    FamilyMobileScreen(
+                        viewModel = cloudHubVm,
+                        onOpenCloudSync = { navController.navigate(AppRoutes.CLOUD_SYNC) },
                     )
-                    AnalyticsScreen(viewModel = vm)
+                }
+
+                composable(AppRoutes.FEED) {
+                    FeedMobileScreen(
+                        viewModel = cloudHubVm,
+                        onOpenCloudSync = { navController.navigate(AppRoutes.CLOUD_SYNC) },
+                    )
                 }
 
                 composable(AppRoutes.SETTINGS) {
@@ -142,8 +161,24 @@ fun BolsoFacilNavHost(
                     )
                     SettingsScreen(
                         viewModel = vm,
+                        onOpenCloudSync = { navController.navigate(AppRoutes.CLOUD_SYNC) },
+                        onOpenAnalytics = { navController.navigate(AppRoutes.ANALYTICS) },
                         onOpenCategories = { navController.navigate(AppRoutes.CATEGORIES) },
                         onOpenReceiptGallery = { navController.navigate(AppRoutes.RECEIPT_GALLERY) },
+                    )
+                }
+
+                composable(AppRoutes.ANALYTICS) {
+                    val vm: AnalyticsViewModel = viewModel(
+                        factory = AnalyticsViewModel.Factory(repository = container.repository),
+                    )
+                    AnalyticsScreen(viewModel = vm)
+                }
+
+                composable(AppRoutes.CLOUD_SYNC) {
+                    CloudSyncScreen(
+                        viewModel = cloudHubVm,
+                        onNavigateBack = { navController.popBackStack() },
                     )
                 }
 

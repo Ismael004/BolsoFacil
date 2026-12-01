@@ -15,9 +15,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +57,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    onOpenCloudSync: () -> Unit,
+    onOpenAnalytics: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenReceiptGallery: () -> Unit,
 ) {
@@ -79,6 +83,38 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item {
+                Text(
+                    text = "Ecossistema Web & Análises",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                ) {
+                    Column {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.CloudSync,
+                            title = "Sincronização Web & Conta",
+                            subtitle = "Sincronize lançamentos, comprovantes, família e feed com o site",
+                            onClick = onOpenCloudSync,
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsActionRow(
+                            icon = Icons.Rounded.PieChart,
+                            title = "Análises e Gráficos",
+                            subtitle = "Gráfico de rosca por categoria e evolução de 6 meses",
+                            onClick = onOpenAnalytics,
+                        )
+                    }
+                }
+            }
+
             item {
                 Text(
                     text = "Organização",
@@ -249,11 +285,11 @@ fun SettingsScreen(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "BolsoFácil v${BuildConfig.VERSION_NAME} • 100% Offline",
+                                text = "BolsoFácil v${BuildConfig.VERSION_NAME} • Offline-First + Web Sync",
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "Seus gastos, categorias e imagens de comprovantes são armazenados exclusivamente no banco SQLite e armazenamento interno do seu dispositivo. Sem contas, sem anúncios e sem envio de dados à internet.",
+                                text = "Funciona 100% offline com banco SQLite local e permite sincronização opcional com sua conta no BolsoFácil Web.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -1,75 +1,65 @@
-# BolsoFácil — Controle de Gastos Offline
+# BolsoFácil — Ecossistema Completo (App Android + Web + Família & Feed)
 
-Aplicativo Android nativo para controle financeiro pessoal **100% offline**, desenvolvido em **Kotlin** e **Jetpack Compose (Material 3)** com foco em simplicidade, privacidade e organização de gastos essenciais e comprovantes.
-
-> **Download do APK:** Acesse a seção [**Releases**](../../releases) deste repositório para baixar o arquivo `BolsoFacil-v1.0.0.apk` pronto para instalação no Android.
+Plataforma integrada de rotina financeira pessoal e compartilhada (**Android Nativo + Web Minimalista estilo PicPay + Servidor de Sincronização**), desenvolvida com foco em simplicidade, controle de gastos essenciais, divisão de contas básicas para universitários/famílias e compartilhamento social com privacidade de valores.
 
 ---
 
-## Principais Funcionalidades
+## O que compõe o Ecossistema
 
-- **Controle 100% Offline:** Todos os lançamentos, categorias, orçamento mensal e imagens de comprovantes ficam salvos localmente no dispositivo (SQLite via Room + armazenamento interno privado).
-- **Gastos Essenciais Pré-Configurados:** Categorias essenciais prontas desde o primeiro acesso (**Moradia**, **Alimentação**, **Transporte**, **Contas Básicas**, **Saúde**, **Educação**), além de **Lazer**, **Compras**, **Salário** e **Renda Extra**.
-- **Categorias Personalizadas:** Crie e edite suas próprias categorias com nome, ícone, cor e marcação de **Gasto Essencial**.
-- **Registro Completo de Lançamentos:** Informe valor em reais (`R$`), descrição do gasto/receita, dia exato (atalhos **Hoje**, **Ontem** ou **Calendário**), categoria, forma de pagamento (**Pix**, **Débito**, **Crédito**, **Dinheiro**, **Boleto**, **Transferência**) e observações.
-- **Armazenamento de Comprovantes (Câmera e Galeria):** Tire fotos na hora ou importe da galeria; as imagens são redimensionadas e orientadas automaticamente via EXIF, salvas no armazenamento privado do app e exibidas em uma **Galeria de Comprovantes** com zoom por pinça e compartilhamento seguro via `FileProvider`.
-- **Orçamento Mensal e Modo Privacidade:** Defina um limite mensal de gastos com barra de progresso colorida e oculte os valores da tela com um toque.
-- **Análises e Gráficos Nativos:** Gráfico de rosca interativo por categoria, comparativo de **Essenciais vs. Não Essenciais** e evolução dos últimos 6 meses em gráfico de barras desenhados nativamente em `Canvas`.
-- **Exportação CSV:** Exporte o extrato do mês ou o histórico completo em `.csv` compatível com Excel.
-- **Tema Claro, Escuro e Automático:** Interface Material 3 adaptada ao tema do sistema.
+1. **Aplicativo Android Nativo (`app/`):**
+   - Arquitetura **Offline-First** com **Kotlin**, **Jetpack Compose (Material 3)**, **Room (SQLite)** e **DataStore**.
+   - Funciona **100% offline** sem obrigação de conta, e oferece sincronização bidirecional opcional com o site (**lançamentos, categorias, orçamento mensal e imagens de comprovantes**).
+   - Abas dedicadas para **Início**, **Extrato**, **Família / República**, **Feed Financeiro** e **Mais Opções** (Análises, Categorias, Galeria de Comprovantes e Exportação CSV).
+
+2. **BolsoFácil Web — Mobile-First & Desktop (`web/`):**
+   - Interface minimalista, rápida e direta inspirada no **PicPay**, adaptada tanto para celulares quanto para computadores (sidebar desktop + bento grid).
+   - **Cofrinhos (Metas):** Guarde e resgate valores para reserva de emergência, formatura ou objetivos pessoais.
+   - **Sistema de Família / República Universitária:**
+     - Uma pessoa (**Autor**) cria a família/república e convida integrantes por **Código de Convite (`BF-XXXXX`)** ou por **`@usuário` / e-mail**.
+     - Definição de **Contas Básicas da Casa** (*Aluguel*, *Energia*, *Água*, *Internet*, *Gás*, *Mercado Coletivo*) com divisão igualitária automática, valor por quarto/pessoa ou responsável único.
+     - Moradores informam o pagamento anexando o comprovante, e **o Autor confirma se cada conta básica foi paga** (com opção de registrar automaticamente na despesa pessoal).
+   - **Feed Financeiro estilo Instagram (com Privacidade de Valor):**
+     - Publique compras, contas pagas ou conquistas com foto ou card estilizado.
+     - **Sem obrigação de mostrar quanto gastou:** por padrão o valor fica oculto (`Valor privado 🔒`, omitido diretamente pela API no servidor), com curtidas e comentários em tempo real.
+   - **Autenticação Completa:** Cadastro, login por e-mail ou `@usuário`, tokens JWT assinados (`HS256`), hash de senha com `scrypt` + salt, edição de perfil, troca e recuperação de senha.
 
 ---
 
-## Tecnologias e Arquitetura
+## Como Iniciar o Site e o Servidor de Sincronização
 
-- **Linguagem:** Kotlin
-- **Interface:** Jetpack Compose + Material 3 (`EdgeToEdge`)
-- **Arquitetura:** MVVM com `StateFlow` e separação em camadas (`data`, `domain`, `ui`, `util`)
-- **Banco de Dados Local:** Room (`CategoryEntity`, `TransactionEntity`, relacionamento `TransactionWithCategory`)
-- **Preferências:** Jetpack DataStore Preferences
-- **Imagens e EXIF:** Coil Compose + `ExifInterface` + `FileProvider`
-- **Testes Unitários:** JUnit 4 (`CurrencyFormatterTest`, `DateUtilsTest`, `FinanceCalculatorTest`, `CsvExporterTest`)
+### Pré-requisitos
+- **Node.js 20+**
 
-### Estrutura do Projeto
+### Passos
+```bash
+cd web
+npm install
+npm run build
+npm start
+```
 
-```text
-BolsoFacil/
-├── app/
-│   ├── src/main/java/com/bolsofacil/app/
-│   │   ├── data/
-│   │   │   ├── local/        # Room Database, DAOs, Entities, DataStore
-│   │   │   ├── repository/   # ExpenseRepository
-│   │   │   └── storage/      # ReceiptStorageManager e CsvExporter
-│   │   ├── domain/           # Modelos de domínio e FinanceCalculator
-│   │   ├── ui/
-│   │   │   ├── components/   # Gráficos Canvas, BottomSheet, diálogos
-│   │   │   ├── navigation/   # Rotas e NavHost Compose
-│   │   │   ├── screens/      # Dashboard, Extrato, Lançamento, Análises, Categorias, Galeria, Ajustes
-│   │   │   └── theme/        # Paleta e tema Material 3
-│   │   └── util/             # Formatação de moeda BRL e datas
-│   └── src/test/             # Testes unitários
-└── gradle/libs.versions.toml # Catálogo de versões
+O servidor iniciará em:
+- **Computador (Navegador):** `http://localhost:3333`
+- **Emulador Android:** `http://10.0.2.2:3333`
+- **Celular físico na mesma rede Wi-Fi:** `http://<SEU_IP_LOCAL>:3333` (exibido automaticamente no terminal ao iniciar)
+
+### Executar testes automatizados da API
+```bash
+cd web
+npm test
 ```
 
 ---
 
-## Como Compilar e Executar
+## Como Compilar e Executar o App Android
 
-### Pré-requisitos
-- **Android Studio** (Ladybug / Meerkat ou superior)
-- **JDK 17 ou 21**
-- **Android SDK 35** (minSdk 26 / Android 8.0+)
+1. Abra a pasta raiz `BolsoFacil` no **Android Studio** e clique em **Run (▶)**.
+2. Para sincronizar com o site:
+   - No app, acesse **Mais → Sincronização Web & Conta**.
+   - Entre com a mesma conta criada no site e toque em **Sincronizar Agora com o Site**.
 
-### Passos
-1. Clone este repositório:
-   ```bash
-   git clone https://github.com/SEU-USUARIO/BolsoFacil.git
-   ```
-2. Abra a pasta `BolsoFacil` no **Android Studio** e aguarde a sincronização do Gradle.
-3. Conecte um dispositivo Android (ou inicie um emulador) e clique em **Run**.
-
-### Gerar APK e rodar testes via terminal
+### Gerar APK e rodar testes unitários via terminal
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 ```
-O APK compilado será gerado em `app/build/outputs/apk/debug/app-debug.apk`.
+O APK instalável é gerado em `app/build/outputs/apk/debug/app-debug.apk`.

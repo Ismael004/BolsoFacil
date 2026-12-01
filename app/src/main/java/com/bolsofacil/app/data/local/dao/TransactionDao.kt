@@ -36,6 +36,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionWithCategory?
 
+    @Query("SELECT * FROM transactions WHERE clientUid = :clientUid LIMIT 1")
+    suspend fun getByClientUid(clientUid: String): TransactionEntity?
+
     @Query("SELECT COUNT(*) FROM transactions WHERE categoryId = :categoryId")
     suspend fun countByCategory(categoryId: Long): Int
 

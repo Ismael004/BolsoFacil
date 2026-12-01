@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.bolsofacil.app.domain.model.PaymentMethod
 import com.bolsofacil.app.domain.model.TransactionType
+import java.util.UUID
 
 @Entity(
     tableName = "transactions",
@@ -20,11 +21,13 @@ import com.bolsofacil.app.domain.model.TransactionType
     indices = [
         Index(value = ["categoryId"]),
         Index(value = ["dateEpochDay"]),
+        Index(value = ["clientUid"]),
     ],
 )
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
+    val clientUid: String = UUID.randomUUID().toString(),
     val title: String,
     val amountCents: Long,
     val type: TransactionType,

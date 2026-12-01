@@ -23,6 +23,7 @@ import java.io.File
 
 data class AddEditFormState(
     val transactionId: Long? = null,
+    val clientUid: String = java.util.UUID.randomUUID().toString(),
     val isLoaded: Boolean = false,
     val type: TransactionType = TransactionType.EXPENSE,
     val amountText: String = "",
@@ -93,6 +94,7 @@ class AddEditTransactionViewModel(
                 formState.update {
                     it.copy(
                         transactionId = tx.id,
+                        clientUid = tx.clientUid.ifBlank { java.util.UUID.randomUUID().toString() },
                         isLoaded = true,
                         type = tx.type,
                         amountText = CurrencyFormatter.centsToInputText(tx.amountCents),
@@ -268,6 +270,7 @@ class AddEditTransactionViewModel(
             formState.update { it.copy(isSaving = true) }
             val entity = TransactionEntity(
                 id = currentForm.transactionId ?: 0L,
+                clientUid = currentForm.clientUid,
                 title = trimmedTitle,
                 amountCents = amountCents!!,
                 type = currentForm.type,

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,28 @@ class ReceiptStorageManager(private val context: Context) {
             "${context.packageName}.fileprovider",
             file,
         )
+    }
+
+    fun readReceiptAsBase64(fileName: String?): String? {
+        if (fileName.isNullOrBlank()) return null
+        val file = getReceiptFile(fileName)
+        if (!file.exists() || file.length() == 0L) return null
+        return runCatching {
+            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+        }.getOrNull()
+    }
+
+    fun saveReceiptFromBase64(base64Data: String?): String? {
+        if (base64Data.isNullOrBlank()) return null
+        return runCatching {
+            val cleaned = base64Data.substringAfter("base64,", base64Data)
+            val bytes = Base64.decode(cleaned, Base64.DEFAULT)
+            if (bytes.isEmpty()) return null
+            val fileName = "receipt_${UUID.randomUUID()}.jpg"
+            val outFile = File(receiptsDir, fileName)
+            outFile.writeBytes(bytes)
+            fileName
+        }.getOrNull()
     }
 
     private fun saveOrientedBitmap(bitmap: Bitmap, orientation: Int): String {

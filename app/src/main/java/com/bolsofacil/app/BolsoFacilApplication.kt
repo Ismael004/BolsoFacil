@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.bolsofacil.app.data.local.BolsoFacilDatabase
 import com.bolsofacil.app.data.local.PreferencesManager
+import com.bolsofacil.app.data.remote.BolsoFacilApiClient
 import com.bolsofacil.app.data.repository.ExpenseRepository
 import com.bolsofacil.app.data.storage.ReceiptStorageManager
 import kotlinx.coroutines.CoroutineScope
@@ -26,11 +27,16 @@ class AppContainer(context: Context) {
         PreferencesManager(appContext)
     }
 
+    val apiClient: BolsoFacilApiClient by lazy {
+        BolsoFacilApiClient()
+    }
+
     val repository: ExpenseRepository by lazy {
         ExpenseRepository(
             transactionDao = database.transactionDao(),
             categoryDao = database.categoryDao(),
             receiptStorageManager = receiptStorageManager,
+            preferencesManager = preferencesManager,
         )
     }
 }

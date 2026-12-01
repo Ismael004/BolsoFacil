@@ -2,10 +2,11 @@ package com.bolsofacil.app.ui.navigation
 
 import android.net.Uri
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class TopLevelTab(
@@ -14,17 +15,21 @@ enum class TopLevelTab(
     val icon: ImageVector,
 ) {
     DASHBOARD("dashboard", "Início", Icons.Rounded.Home),
-    TRANSACTIONS("transactions", "Extrato", Icons.Rounded.ReceiptLong),
-    ANALYTICS("analytics", "Análises", Icons.Rounded.PieChart),
+    TRANSACTIONS("transactions", "Extrato", Icons.AutoMirrored.Rounded.ReceiptLong),
+    FAMILY("family", "Família", Icons.Rounded.Groups),
+    FEED("feed", "Feed", Icons.Rounded.AutoAwesome),
     SETTINGS("settings", "Mais", Icons.Rounded.MoreHoriz),
 }
 
 object AppRoutes {
     const val DASHBOARD = "dashboard"
     const val TRANSACTIONS = "transactions"
-    const val ANALYTICS = "analytics"
+    const val FAMILY = "family"
+    const val FEED = "feed"
     const val SETTINGS = "settings"
 
+    const val ANALYTICS = "analytics"
+    const val CLOUD_SYNC = "cloud_sync"
     const val ADD_EDIT = "add_edit?transactionId={transactionId}"
     const val CATEGORIES = "categories"
     const val RECEIPT_GALLERY = "receipt_gallery"
