@@ -240,6 +240,43 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
     return { family: enrichFamily(family, state, user.id, month) };
   }
 
+  // DELETE /api/families/:id (Author deletes entire family/group)
+  if (method === 'DELETE' && subPath === '') {
+    if (!isAuthor) {
+      throw new HttpError(403, 'Apenas o autor que criou a família/grupo pode apagá-la.');
+    }
+    // Remove bills & unshared bill receipt files
+    const billsToRemove = state.familyBills.filter((b) => b.familyId === family.id);
+    for (const bill of billsToRemove) {
+      for (const share of bill.shares) {
+        if (
+          share.receiptFileName &&
+          !state.transactions.some((t) => t.receiptFileName === share.receiptFileName)
+        ) {
+          store.deleteImageFile(share.receiptFileName);
+        }
+      }
+    }
+    state.familyBills = state.familyBills.filter((b) => b.familyId !== family.id);
+    state.familyInvites = state.familyInvites.filter((i) => i.familyId !== family.id);
+    state.feedPosts = state.feedPosts.filter((p) => p.familyId !== family.id);
+    const famIdx = state.families.findIndex((f) => f.id === family.id);
+    if (famIdx !== -1) state.families.splice(famIdx, 1);
+
+    store.persist();
+    return { deletedId: family.id };
+  }
+
+  // POST /api/families/:id/leave (Non-author member leaves group)
+  if (method === 'POST' && subPath === 'leave') {
+    if (isAuthor) {
+      throw new HttpError(400, 'Como autor, use a opção "Apagar família" para encerrar o grupo.');
+    }
+    family.members = family.members.filter((m) => m.userId !== user.id);
+    store.persist();
+    return { leftId: family.id };
+  }
+
   // POST /api/families/:id/invite (Author invites user by @username or email)
   if (method === 'POST' && subPath === 'invite') {
     if (!isAuthor) {

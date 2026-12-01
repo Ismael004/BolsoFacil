@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Groups
@@ -432,8 +433,24 @@ fun FamilyMobileScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    OutlinedButton(onClick = { addingBillFamilyId = fam.id }) {
-                                        Text("+ Conta")
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        OutlinedButton(onClick = { addingBillFamilyId = fam.id }) {
+                                            Text("+ Conta")
+                                        }
+                                        if (fam.isCurrentUserAuthor) {
+                                            IconButton(
+                                                onClick = { viewModel.deleteFamily(fam.id) },
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Apagar família",
+                                                    tint = ExpenseRed,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 

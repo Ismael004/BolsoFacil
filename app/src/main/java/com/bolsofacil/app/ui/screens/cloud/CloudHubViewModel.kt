@@ -192,6 +192,23 @@ class CloudHubViewModel(
         }
     }
 
+    fun deleteFamily(familyId: Long) {
+        viewModelScope.launch {
+            val s = preferencesManager.cloudSession.first()
+            if (!s.isLoggedIn) return@launch
+            isBusy.value = true
+            runCatching {
+                apiClient.deleteFamily(s.serverUrl, s.authToken, familyId)
+                families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
+            }.onSuccess {
+                _messages.emit("Família apagada com sucesso.")
+            }.onFailure { err ->
+                _messages.emit(err.message ?: "Erro ao apagar família.")
+            }
+            isBusy.value = false
+        }
+    }
+
     fun createFamilyBill(familyId: Long, title: String, amountText: String, dueDate: String) {
         val cents = CurrencyFormatter.parseInputToCents(amountText)
         if (cents == null) {

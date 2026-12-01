@@ -302,6 +302,10 @@ class BolsoFacilApiClient {
         return parseFamily(res.getJSONObject("family"))
     }
 
+    suspend fun deleteFamily(serverUrl: String, token: String, familyId: Long) {
+        requestJson(serverUrl, "/api/families/$familyId", method = "DELETE", token = token)
+    }
+
     suspend fun createFamilyBill(
         serverUrl: String,
         token: String,

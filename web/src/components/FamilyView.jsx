@@ -318,6 +318,44 @@ export default function FamilyView({
     }
   }
 
+  async function handleDeleteFamily() {
+    if (!activeFamily) return;
+    if (
+      !window.confirm(
+        `Apagar permanentemente "${activeFamily.name}" e todas as contas básicas vinculadas?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiFetch(`/api/families/${activeFamily.id}`, {
+        method: 'DELETE',
+      });
+      setSelectedFamilyId(null);
+      await loadFamilies();
+      if (onPersonalDataChanged) onPersonalDataChanged();
+      showToast('Família / grupo apagado com sucesso.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleLeaveFamily() {
+    if (!activeFamily) return;
+    if (!window.confirm(`Deseja sair de "${activeFamily.name}"?`)) return;
+    try {
+      await apiFetch(`/api/families/${activeFamily.id}/leave`, {
+        method: 'POST',
+      });
+      setSelectedFamilyId(null);
+      await loadFamilies();
+      if (onPersonalDataChanged) onPersonalDataChanged();
+      showToast(`Você saiu de "${activeFamily.name}".`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Header */}
@@ -447,16 +485,37 @@ export default function FamilyView({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(activeFamily.inviteCode);
-                    showToast(`Código ${activeFamily.inviteCode} copiado!`);
-                  }}
-                >
-                  <Copy size={14} /> Convite: <strong>{activeFamily.inviteCode}</strong>
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(activeFamily.inviteCode);
+                      showToast(`Código ${activeFamily.inviteCode} copiado!`);
+                    }}
+                  >
+                    <Copy size={14} /> Convite: <strong>{activeFamily.inviteCode}</strong>
+                  </button>
+
+                  {activeFamily.isCurrentUserAuthor ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
+                      onClick={handleDeleteFamily}
+                      title="Apagar família / grupo"
+                    >
+                      <Trash2 size={14} /> Apagar família
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline btn-sm"
+                      onClick={handleLeaveFamily}
+                    >
+                      Sair do grupo
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Month Selector inside Family */}
