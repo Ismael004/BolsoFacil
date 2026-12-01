@@ -52,3 +52,11 @@ deploymentTargetSelector.xml
 # OS-specific
 .DS_Store
 Thumbs.db
+
+# Web & Sync API runtime files
+web/node_modules/
+web/dist/
+web/data/
+web/uploads/
+web/.env
+
