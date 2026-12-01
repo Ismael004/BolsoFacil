@@ -9,7 +9,7 @@ export default function AuthView({ onAuthenticated }) {
   const [identifier, setIdentifier] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [accountType, setAccountType] = useState('UNIVERSITY');
+  const [accountType, setAccountType] = useState('PERSONAL');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [generatedPreviewCode, setGeneratedPreviewCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -93,19 +93,19 @@ export default function AuthView({ onAuthenticated }) {
               Sua rotina financeira simples, direta e conectada.
             </h1>
             <p style={{ fontSize: 15, opacity: 0.9, marginBottom: 28 }}>
-              Controle gastos essenciais, divida contas básicas da república ou família e compartilhe conquistas sem precisar expor valores.
+              Controle gastos essenciais, anexe comprovantes em foto ou PDF, divida contas em família ou grupo e compartilhe conquistas sem precisar expor valores.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <FeatureItem
                 icon={<Smartphone size={18} />}
                 title="Sincronizado com o App Android"
-                desc="Tudo o que você lança no celular aparece aqui — inclusive fotos de comprovantes."
+                desc="Tudo o que você lança no celular aparece aqui — inclusive comprovantes em imagem ou PDF."
               />
               <FeatureItem
                 icon={<Users size={18} />}
-                title="Família & República Universitária"
-                desc="Crie seu grupo, convide colegas e confirme quem já pagou as contas básicas da casa."
+                title="Família & Contas Compartilhadas"
+                desc="Crie seu grupo, convide participantes e confirme quem já pagou as contas básicas."
               />
               <FeatureItem
                 icon={<ShieldCheck size={18} />}
@@ -130,7 +130,7 @@ export default function AuthView({ onAuthenticated }) {
               </h2>
               <p style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 2 }}>
                 {mode === 'LOGIN' && 'Use a mesma conta no site e no aplicativo Android.'}
-                {mode === 'REGISTER' && 'Configure seu perfil pessoal, familiar ou universitário.'}
+                {mode === 'REGISTER' && 'Configure sua rotina financeira pessoal, familiar ou em grupo.'}
                 {mode === 'RECOVER' && 'Redefina sua senha de acesso rapidamente.'}
               </p>
             </div>
@@ -220,9 +220,9 @@ export default function AuthView({ onAuthenticated }) {
                       value={accountType}
                       onChange={(e) => setAccountType(e.target.value)}
                     >
-                      <option value="UNIVERSITY">Universitário / República</option>
-                      <option value="FAMILY">Família / Casa</option>
                       <option value="PERSONAL">Uso Pessoal</option>
+                      <option value="FAMILY">Família / Casa</option>
+                      <option value="SHARED">Grupo / Contas Compartilhadas</option>
                     </select>
                   </div>
                 </div>

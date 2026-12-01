@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { formatCurrency, getCategoryIconComponent } from '../utils/api.js';
+import { ExternalLink, FileText, X } from 'lucide-react';
+import { formatCurrency, getCategoryIconComponent, isPdfUrl } from '../utils/api.js';
 
 export function CategoryIconBadge({ iconKey, color = '#11C76F', size = 42 }) {
   const IconComp = getCategoryIconComponent(iconKey);
@@ -227,11 +227,13 @@ export function MonthlyBarChartSvg({ comparisons = [], hideValues = false }) {
 
 export function ImageLightbox({ imageUrl, title, subtitle, onClose }) {
   if (!imageUrl) return null;
+  const isPdf = isPdfUrl(imageUrl);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
         style={{
-          maxWidth: 760,
+          maxWidth: isPdf ? 900 : 760,
           width: '100%',
           background: '#0b1120',
           borderRadius: 20,
@@ -247,27 +249,52 @@ export function ImageLightbox({ imageUrl, title, subtitle, onClose }) {
             alignItems: 'center',
             padding: '14px 18px',
             color: '#fff',
+            gap: 12,
           }}
         >
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>{title || 'Comprovante'}</div>
-            {subtitle && <div style={{ fontSize: 12, opacity: 0.75 }}>{subtitle}</div>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {isPdf && <FileText size={19} color="#11c76f" />}
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>{title || 'Comprovante'}</div>
+              {subtitle && <div style={{ fontSize: 12, opacity: 0.75 }}>{subtitle}</div>}
+            </div>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ color: '#fff' }}
-            onClick={onClose}
-          >
-            <X size={20} />
-          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <a
+              href={imageUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-soft btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <ExternalLink size={14} /> Abrir arquivo
+            </a>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ color: '#fff' }}
+              onClick={onClose}
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
-        <div style={{ maxHeight: '78vh', overflow: 'auto', textAlign: 'center', background: '#000' }}>
-          <img
-            src={imageUrl}
-            alt={title || 'Imagem'}
-            style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain' }}
-          />
+
+        <div style={{ maxHeight: '78vh', overflow: 'auto', textAlign: 'center', background: isPdf ? '#1e293b' : '#000' }}>
+          {isPdf ? (
+            <iframe
+              src={imageUrl}
+              title={title || 'Comprovante PDF'}
+              style={{ width: '100%', height: '74vh', border: 'none', background: '#fff' }}
+            />
+          ) : (
+            <img
+              src={imageUrl}
+              alt={title || 'Imagem'}
+              style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain' }}
+            />
+          )}
         </div>
       </div>
     </div>

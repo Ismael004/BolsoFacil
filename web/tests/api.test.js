@@ -8,6 +8,8 @@ import { createStore } from '../server/store.js';
 
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const TINY_PDF_DATA_URL =
+  'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF').toString('base64');
 
 async function startTestServer() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bolsofacil-test-'));
@@ -49,11 +51,11 @@ test('Auth: register, login by @username, password recovery & reset', async () =
     const reg = await ctx.req('/api/auth/register', {
       method: 'POST',
       body: {
-        name: 'Ismael Universitário',
+        name: 'Ismael Silva',
         username: 'ismael004',
-        email: 'ismael@uni.edu.br',
+        email: 'ismael@email.com',
         password: 'senha123',
-        accountType: 'UNIVERSITY',
+        accountType: 'PERSONAL',
       },
     });
     assert.equal(reg.status, 200);
@@ -69,7 +71,7 @@ test('Auth: register, login by @username, password recovery & reset', async () =
 
     const rec = await ctx.req('/api/auth/recover', {
       method: 'POST',
-      body: { email: 'ismael@uni.edu.br' },
+      body: { email: 'ismael@email.com' },
     });
     assert.equal(rec.status, 200);
     assert.ok(rec.json.recoveryCodePreview);
@@ -77,7 +79,7 @@ test('Auth: register, login by @username, password recovery & reset', async () =
     const reset = await ctx.req('/api/auth/reset-password', {
       method: 'POST',
       body: {
-        email: 'ismael@uni.edu.br',
+        email: 'ismael@email.com',
         code: rec.json.recoveryCodePreview,
         newPassword: 'novaSenha456',
       },
@@ -86,7 +88,7 @@ test('Auth: register, login by @username, password recovery & reset', async () =
 
     const loginNewPass = await ctx.req('/api/auth/login', {
       method: 'POST',
-      body: { identifier: 'ismael@uni.edu.br', password: 'novaSenha456' },
+      body: { identifier: 'ismael@email.com', password: 'novaSenha456' },
     });
     assert.equal(loginNewPass.status, 200);
   } finally {
@@ -114,7 +116,7 @@ test('Finance, Receipts, Cofrinhos & Bidirectional Android Sync', async () => {
     const foodCat = catsRes.json.categories.find((c) => c.name === 'Alimentação');
     assert.equal(foodCat.isEssential, true);
 
-    // Web creates an expense with receipt photo
+    // Web creates an expense with PDF receipt document
     const txWeb = await ctx.req('/api/transactions', {
       method: 'POST',
       token,
@@ -124,11 +126,12 @@ test('Finance, Receipts, Cofrinhos & Bidirectional Android Sync', async () => {
         type: 'EXPENSE',
         categoryId: foodCat.id,
         paymentMethod: 'PIX',
-        receiptDataUrl: TINY_PNG_DATA_URL,
+        receiptDataUrl: TINY_PDF_DATA_URL,
       },
     });
     assert.equal(txWeb.status, 200);
-    assert.ok(txWeb.json.transaction.receiptUrl);
+    assert.ok(txWeb.json.transaction.receiptUrl.endsWith('.pdf'));
+    assert.equal(txWeb.json.transaction.isPdfReceipt, true);
 
     // Cofrinhos create + deposit
     const cof = await ctx.req('/api/cofrinhos', {
@@ -152,9 +155,9 @@ test('Finance, Receipts, Cofrinhos & Bidirectional Android Sync', async () => {
         monthlyBudgetCents: 250000,
         categories: [
           {
-            name: 'Restaurante Universitário',
+            name: 'Farmácia & Bem-estar',
             type: 'EXPENSE',
-            iconKey: 'RESTAURANT',
+            iconKey: 'LOCAL_HOSPITAL',
             colorHex: 0xff11c76f,
             isEssential: true,
           },
@@ -162,10 +165,10 @@ test('Finance, Receipts, Cofrinhos & Bidirectional Android Sync', async () => {
         transactions: [
           {
             clientUid: 'android-uid-001',
-            title: 'Almoço RU',
-            amountCents: 550,
+            title: 'Medicamento',
+            amountCents: 3550,
             type: 'EXPENSE',
-            categoryName: 'Restaurante Universitário',
+            categoryName: 'Farmácia & Bem-estar',
             dateEpochDay: 20788,
             paymentMethod: 'PIX',
             notes: 'Sincronizado do Android',
@@ -185,27 +188,27 @@ test('Finance, Receipts, Cofrinhos & Bidirectional Android Sync', async () => {
   }
 });
 
-test('University Family / República: invite code, basic bill split, and Author confirmation', async () => {
+test('Family & Shared Groups: invite code, basic bill split, and Author confirmation', async () => {
   const ctx = await startTestServer();
   try {
     const author = (
       await ctx.req('/api/auth/register', {
         method: 'POST',
-        body: { name: 'Lucas Autor', username: 'lucas', email: 'lucas@uni.br', password: '123456' },
+        body: { name: 'Lucas Autor', username: 'lucas', email: 'lucas@email.br', password: '123456' },
       })
     ).json;
     const roommate = (
       await ctx.req('/api/auth/register', {
         method: 'POST',
-        body: { name: 'Pedro Colega', username: 'pedro', email: 'pedro@uni.br', password: '123456' },
+        body: { name: 'Pedro Integrante', username: 'pedro', email: 'pedro@email.br', password: '123456' },
       })
     ).json;
 
-    // Author creates República
+    // Author creates Family/Group
     const famRes = await ctx.req('/api/families', {
       method: 'POST',
       token: author.token,
-      body: { name: 'República Eng 402', groupType: 'REPUBLICA', closingDay: 10 },
+      body: { name: 'Família & Casa', groupType: 'FAMILY', closingDay: 10 },
     });
     assert.equal(famRes.status, 200);
     const familyId = famRes.json.family.id;

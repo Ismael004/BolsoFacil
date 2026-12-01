@@ -74,17 +74,25 @@ export function createStore({ dataDir, uploadsDir }) {
     if (!dataUrlOrBase64 || typeof dataUrlOrBase64 !== 'string') return null;
     let mime = 'image/jpeg';
     let b64 = dataUrlOrBase64.trim();
-    const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s.exec(b64);
+    const match = /^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/s.exec(b64);
     if (match) {
       mime = match[1].toLowerCase();
       b64 = match[2];
     }
-    const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
     const buffer = Buffer.from(b64, 'base64');
     if (buffer.length === 0) return null;
-    if (buffer.length > 10 * 1024 * 1024) {
-      throw new Error('A imagem excede o limite máximo de 10 MB.');
+    if (buffer.length > 12 * 1024 * 1024) {
+      throw new Error('O arquivo excede o limite máximo de 12 MB.');
     }
+    const isPdfMagic = buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    const ext =
+      mime === 'application/pdf' || isPdfMagic
+        ? 'pdf'
+        : mime.includes('png')
+          ? 'png'
+          : mime.includes('webp')
+            ? 'webp'
+            : 'jpg';
     const fileName = `${prefix}_${crypto.randomUUID()}.${ext}`;
     fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
     return fileName;
@@ -138,7 +146,7 @@ export function createStore({ dataDir, uploadsDir }) {
       username: user.username,
       email: user.email,
       bio: user.bio || '',
-      accountType: user.accountType || 'UNIVERSITY',
+      accountType: user.accountType || 'PERSONAL',
       avatarColor: user.avatarColor || '#11C76F',
       monthlyBudgetCents: user.monthlyBudgetCents || 0,
       hideValues: Boolean(user.hideValues),

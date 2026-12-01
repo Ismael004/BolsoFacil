@@ -7,13 +7,19 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,9 +57,38 @@ fun ReceiptViewerScreen(
 ) {
     val context = LocalContext.current
     val file = remember(fileName) { receiptStorageManager.getReceiptFile(fileName) }
+    val isPdf = remember(fileName) { fileName.endsWith(".pdf", ignoreCase = true) }
+    val mimeType = if (isPdf) "application/pdf" else "image/jpeg"
 
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val shareAction: () -> Unit = {
+        val shareUri = receiptStorageManager.getShareUri(fileName)
+        if (shareUri != null) {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Compartilhar comprovante"))
+        }
+    }
+
+    val openPdfAction: () -> Unit = {
+        val shareUri = receiptStorageManager.getShareUri(fileName)
+        if (shareUri != null) {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(shareUri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching {
+                context.startActivity(viewIntent)
+            }.onFailure {
+                shareAction()
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color.Black,
@@ -70,19 +105,7 @@ fun ReceiptViewerScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            val shareUri = receiptStorageManager.getShareUri(fileName)
-                            if (shareUri != null) {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/jpeg"
-                                    putExtra(Intent.EXTRA_STREAM, shareUri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Compartilhar comprovante"))
-                            }
-                        },
-                    ) {
+                    IconButton(onClick = shareAction) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
                             contentDescription = "Compartilhar comprovante",
@@ -111,7 +134,11 @@ fun ReceiptViewerScreen(
                         color = Color.White,
                     )
                     Text(
-                        text = "Use dois dedos para zoom • Toque duplo para redefinir",
+                        text = if (isPdf) {
+                            "Documento PDF salvo localmente"
+                        } else {
+                            "Use dois dedos para zoom • Toque duplo para redefinir"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.7f),
                     )
@@ -119,40 +146,70 @@ fun ReceiptViewerScreen(
             }
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                        scale = nextScale
-                        offset = if (nextScale > 1f) offset + pan else Offset.Zero
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = {
-                            scale = if (scale > 1.2f) 1f else 2.2f
-                            offset = Offset.Zero
-                        },
-                    )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = file,
-                contentDescription = title,
-                contentScale = ContentScale.Fit,
+        if (isPdf) {
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y,
-                    ),
-            )
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PictureAsPdf,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(72.dp),
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Comprovante em PDF",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Button(onClick = openPdfAction) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Abrir no leitor de PDF")
+                }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = nextScale
+                            offset = if (nextScale > 1f) offset + pan else Offset.Zero
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                scale = if (scale > 1.2f) 1f else 2.2f
+                                offset = Offset.Zero
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = file,
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y,
+                        ),
+                )
+            }
         }
     }
 }

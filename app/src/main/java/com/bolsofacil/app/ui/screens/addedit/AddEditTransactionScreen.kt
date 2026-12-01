@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -113,6 +114,14 @@ fun AddEditTransactionScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.onGalleryUriPicked(uri)
+        }
+    }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onPdfUriPicked(uri)
         }
     }
 
@@ -455,61 +464,102 @@ fun AddEditTransactionScreen(
                     }
                 } else if (!currentReceipt.isNullOrBlank()) {
                     val file = viewModel.getReceiptFile(currentReceipt)
+                    val isPdf = currentReceipt.endsWith(".pdf", ignoreCase = true)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(190.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(
-                                    width = 1.dp,
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(16.dp),
-                                )
-                                .clickable {
-                                    onOpenReceipt(
-                                        currentReceipt,
-                                        form.title.ifBlank { "Comprovante" },
-                                        DateUtils.formatDateBr(form.dateEpochDay),
-                                    )
-                                },
-                        ) {
-                            AsyncImage(
-                                model = file,
-                                contentDescription = "Prévia do comprovante",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize(),
-                            )
+                        if (isPdf) {
                             Surface(
-                                color = Color.Black.copy(alpha = 0.58f),
-                                shape = RoundedCornerShape(999.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                 modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(10.dp),
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onOpenReceipt(
+                                            currentReceipt,
+                                            form.title.ifBlank { "Comprovante PDF" },
+                                            DateUtils.formatDateBr(form.dateEpochDay),
+                                        )
+                                    },
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ZoomIn,
+                                        imageVector = Icons.Rounded.PictureAsPdf,
                                         contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(32.dp),
                                     )
-                                    Text(
-                                        text = "Ampliar",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Documento PDF anexado",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            text = "Toque para abrir ou compartilhar o PDF",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(190.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(16.dp),
                                     )
+                                    .clickable {
+                                        onOpenReceipt(
+                                            currentReceipt,
+                                            form.title.ifBlank { "Comprovante" },
+                                            DateUtils.formatDateBr(form.dateEpochDay),
+                                        )
+                                    },
+                            ) {
+                                AsyncImage(
+                                    model = file,
+                                    contentDescription = "Prévia do comprovante",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.matchParentSize(),
+                                )
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.58f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ZoomIn,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "Ampliar",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedButton(
                                 onClick = {
@@ -519,17 +569,19 @@ fun AddEditTransactionScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Trocar")
+                                Text("Imagem")
+                            }
+                            OutlinedButton(
+                                onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("PDF")
                             }
                             OutlinedButton(
                                 onClick = viewModel::onRemoveReceipt,
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = ExpenseRed),
                             ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text("Remover")
                             }
                         }
@@ -546,21 +598,21 @@ fun AddEditTransactionScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "Anexe a foto da nota fiscal, recibo ou comprovante Pix.",
+                                text = "Anexe foto, imagem da galeria ou arquivo PDF do comprovante.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 OutlinedButton(
                                     onClick = onTakePhotoClick,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Tirar foto")
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Foto")
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -570,9 +622,17 @@ fun AddEditTransactionScreen(
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Da galeria")
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Galeria")
+                                }
+                                OutlinedButton(
+                                    onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("PDF")
                                 }
                             }
                         }

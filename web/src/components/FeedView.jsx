@@ -211,7 +211,7 @@ export default function FeedView({
           className={`chip ${scope === 'FAMILY' ? 'active' : ''}`}
           onClick={() => setScope('FAMILY')}
         >
-          <Users size={14} /> Só Minha Família / República
+          <Users size={14} /> Minha Família / Grupo
         </button>
         <button
           type="button"
@@ -585,7 +585,7 @@ export default function FeedView({
                   >
                     <option value="PUBLIC">Comunidade (Todos)</option>
                     {families.length > 0 && (
-                      <option value="FAMILY">Apenas Minha Família / República</option>
+                      <option value="FAMILY">Apenas Minha Família / Grupo</option>
                     )}
                   </select>
                 </div>

@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   Crown,
+  FileText,
   Plus,
   Receipt,
   RotateCcw,
@@ -19,21 +20,22 @@ import {
 import {
   apiFetch,
   currentYearMonth,
-  fileToCompressedDataUrl,
+  fileToAttachmentDataUrl,
   formatCurrency,
   formatYearMonthLabel,
+  isPdfUrl,
   parseCurrencyInputToCents,
   PAYMENT_METHODS,
   shiftYearMonth,
 } from '../utils/api.js';
 
 const BASIC_BILL_PRESETS = [
-  { title: 'Aluguel da Casa / República', categoryName: 'Moradia', icon: 'HOME', color: '#3B82F6' },
+  { title: 'Aluguel / Moradia', categoryName: 'Moradia', icon: 'HOME', color: '#3B82F6' },
   { title: 'Conta de Energia (Luz)', categoryName: 'Contas Básicas', icon: 'BOLT', color: '#EAB308' },
   { title: 'Água & Saneamento', categoryName: 'Contas Básicas', icon: 'BOLT', color: '#06B6D4' },
   { title: 'Internet Fibra Wi-Fi', categoryName: 'Contas Básicas', icon: 'BOLT', color: '#8B5CF6' },
   { title: 'Gás de Cozinha', categoryName: 'Contas Básicas', icon: 'BOLT', color: '#F97316' },
-  { title: 'Mercado / Feira Coletiva', categoryName: 'Alimentação', icon: 'SHOPPING_CART', color: '#11C76F' },
+  { title: 'Mercado / Compras do Mês', categoryName: 'Alimentação', icon: 'SHOPPING_CART', color: '#11C76F' },
   { title: 'Condomínio / Taxas', categoryName: 'Moradia', icon: 'HOME', color: '#64748B' },
 ];
 
@@ -53,7 +55,7 @@ export default function FamilyView({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [famName, setFamName] = useState('');
   const [famDesc, setFamDesc] = useState('');
-  const [famType, setFamType] = useState('REPUBLICA');
+  const [famType, setFamType] = useState('FAMILY');
   const [closingDay, setClosingDay] = useState(10);
 
   const [joinCode, setJoinCode] = useState('');
@@ -321,9 +323,9 @@ export default function FamilyView({
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800 }}>Família & República Universitária</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 800 }}>Família & Contas Compartilhadas</h1>
           <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>
-            Divida contas básicas da casa, envie comprovantes e acompanhe a confirmação do autor.
+            Organize contas básicas em grupo, envie comprovantes em foto ou PDF e acompanhe a confirmação do autor.
           </p>
         </div>
 
@@ -333,7 +335,7 @@ export default function FamilyView({
             className="btn btn-primary btn-sm"
             onClick={() => setShowCreateModal(true)}
           >
-            <Plus size={15} /> Criar Família / República
+            <Plus size={15} /> Criar Família / Grupo
           </button>
         </div>
       </div>
@@ -394,7 +396,7 @@ export default function FamilyView({
           ))}
           {families.length === 0 && !loading && (
             <span style={{ fontSize: 13.5, color: 'var(--muted)' }}>
-              Você ainda não participa de uma família ou república.
+              Você ainda não participa de nenhuma família ou grupo compartilhado.
             </span>
           )}
         </div>
@@ -424,11 +426,13 @@ export default function FamilyView({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <h2 style={{ fontSize: 20, fontWeight: 800 }}>{activeFamily.name}</h2>
                     <span className="badge badge-success">
-                      {activeFamily.groupType === 'REPUBLICA'
-                        ? 'República Universitária'
+                      {activeFamily.groupType === 'HOUSEHOLD'
+                        ? 'Casa Compartilhada'
                         : activeFamily.groupType === 'COUPLE'
                           ? 'Casal'
-                          : 'Família'}
+                          : activeFamily.groupType === 'GROUP'
+                            ? 'Grupo / Amigos'
+                            : 'Família'}
                     </span>
                     {activeFamily.isCurrentUserAuthor && (
                       <span className="badge badge-essential">
@@ -799,12 +803,12 @@ export default function FamilyView({
         </>
       )}
 
-      {/* Modal: Create Family / República */}
+      {/* Modal: Create Family / Group */}
       {showCreateModal && (
         <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ fontSize: 18, fontWeight: 800 }}>Criar Família ou República</h3>
+              <h3 style={{ fontSize: 18, fontWeight: 800 }}>Criar Família ou Grupo</h3>
               <button type="button" className="icon-btn" onClick={() => setShowCreateModal(false)}>
                 <X size={20} />
               </button>
@@ -815,7 +819,7 @@ export default function FamilyView({
                 <label>Nome do grupo</label>
                 <input
                   className="input"
-                  placeholder="Ex: República Engenharia 402 ou Família Silva"
+                  placeholder="Ex: Família Silva, Casa da Praia ou Contas do Apê"
                   value={famName}
                   onChange={(e) => setFamName(e.target.value)}
                   required
@@ -830,9 +834,10 @@ export default function FamilyView({
                     value={famType}
                     onChange={(e) => setFamType(e.target.value)}
                   >
-                    <option value="REPUBLICA">República Universitária</option>
                     <option value="FAMILY">Família / Residência</option>
+                    <option value="HOUSEHOLD">Casa Compartilhada</option>
                     <option value="COUPLE">Casal</option>
+                    <option value="GROUP">Grupo / Amigos</option>
                   </select>
                 </div>
                 <div className="field">
@@ -879,7 +884,7 @@ export default function FamilyView({
 
             <div style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
-                Atalhos de contas essenciais universitárias/familiares:
+                Atalhos de contas essenciais compartilhadas:
               </div>
               <div className="chips-row">
                 {BASIC_BILL_PRESETS.map((p) => (
@@ -950,7 +955,7 @@ export default function FamilyView({
                     className={`chip ${splitMode === 'CUSTOM' ? 'active' : ''}`}
                     onClick={() => setSplitMode('CUSTOM')}
                   >
-                    Valor por pessoa/quarto
+                    Valor por integrante
                   </button>
                   <button
                     type="button"
@@ -1055,23 +1060,49 @@ export default function FamilyView({
               </div>
 
               <div className="field">
-                <label>Comprovante do pagamento (recomendado para o Autor confirmar)</label>
+                <label>Comprovante em Imagem ou PDF (recomendado para o Autor confirmar)</label>
                 {payReceiptDataUrl ? (
-                  <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden' }}>
-                    <img
-                      src={payReceiptDataUrl}
-                      alt="Comprovante"
-                      style={{ width: '100%', maxHeight: 170, objectFit: 'cover' }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline btn-sm"
-                      style={{ position: 'absolute', top: 8, right: 8, background: 'var(--surface)' }}
-                      onClick={() => setPayReceiptDataUrl('')}
+                  isPdfUrl(payReceiptDataUrl) ? (
+                    <div
+                      className="card-soft"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                      }}
                     >
-                      Remover
-                    </button>
-                  </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FileText size={20} color="var(--primary)" />
+                        <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                          Comprovante PDF anexado
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        onClick={() => setPayReceiptDataUrl('')}
+                      >
+                        Remover
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden' }}>
+                      <img
+                        src={payReceiptDataUrl}
+                        alt="Comprovante"
+                        style={{ width: '100%', maxHeight: 170, objectFit: 'cover' }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-danger-outline btn-sm"
+                        style={{ position: 'absolute', top: 8, right: 8, background: 'var(--surface)' }}
+                        onClick={() => setPayReceiptDataUrl('')}
+                      >
+                        Remover
+                      </button>
+                    </div>
+                  )
                 ) : (
                   <label
                     className="card-soft"
@@ -1086,14 +1117,17 @@ export default function FamilyView({
                       borderStyle: 'dashed',
                     }}
                   >
-                    <Camera size={17} /> Anexar foto/print do comprovante
+                    <Camera size={17} /> Anexar foto, print ou PDF do comprovante
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,application/pdf,.pdf"
                       hidden
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
-                        if (f) setPayReceiptDataUrl(await fileToCompressedDataUrl(f));
+                        if (f) {
+                          const att = await fileToAttachmentDataUrl(f);
+                          setPayReceiptDataUrl(att.dataUrl);
+                        }
                       }}
                     />
                   </label>

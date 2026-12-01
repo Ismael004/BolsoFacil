@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Plus, Share2, Trash2, X } from 'lucide-react';
+import { Camera, FileText, Plus, Share2, Trash2, X } from 'lucide-react';
 import {
   apiFetch,
   CATEGORY_ICON_OPTIONS,
   centsToInput,
   COLOR_PALETTE,
-  fileToCompressedDataUrl,
+  fileToAttachmentDataUrl,
   getCategoryIconComponent,
+  isPdfUrl,
   parseCurrencyInputToCents,
   PAYMENT_METHODS,
   todayIsoDate,
@@ -31,6 +32,7 @@ export default function TransactionModal({
   const [paymentMethod, setPaymentMethod] = useState('PIX');
   const [notes, setNotes] = useState('');
   const [receiptPreview, setReceiptPreview] = useState('');
+  const [receiptFileNameLabel, setReceiptFileNameLabel] = useState('');
   const [receiptDataUrl, setReceiptDataUrl] = useState('');
   const [removeReceipt, setRemoveReceipt] = useState(false);
   const [shareOnFeed, setShareOnFeed] = useState(false);
@@ -60,6 +62,9 @@ export default function TransactionModal({
       setPaymentMethod(initialTransaction.paymentMethod || 'PIX');
       setNotes(initialTransaction.notes || '');
       setReceiptPreview(initialTransaction.receiptUrl || '');
+      setReceiptFileNameLabel(
+        initialTransaction.isPdfReceipt ? 'Comprovante em PDF' : ''
+      );
       setReceiptDataUrl('');
       setRemoveReceipt(false);
     } else {
@@ -72,6 +77,7 @@ export default function TransactionModal({
       setPaymentMethod('PIX');
       setNotes('');
       setReceiptPreview('');
+      setReceiptFileNameLabel('');
       setReceiptDataUrl('');
       setRemoveReceipt(false);
     }
@@ -88,9 +94,10 @@ export default function TransactionModal({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await fileToCompressedDataUrl(file);
-      setReceiptDataUrl(dataUrl);
-      setReceiptPreview(dataUrl);
+      const att = await fileToAttachmentDataUrl(file);
+      setReceiptDataUrl(att.dataUrl);
+      setReceiptPreview(att.dataUrl);
+      setReceiptFileNameLabel(att.fileName || '');
       setRemoveReceipt(false);
     } catch (err) {
       setError(err.message);
@@ -290,7 +297,7 @@ export default function TransactionModal({
               <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input
                   className="input"
-                  placeholder="Nome da nova categoria (ex: Restaurante Universitário)"
+                  placeholder="Nome da nova categoria (ex: Farmácia, Assinaturas)"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
                 />
@@ -385,27 +392,64 @@ export default function TransactionModal({
           </div>
 
           <div className="field">
-            <label>Comprovante / Nota Fiscal (opcional)</label>
+            <label>Comprovante em Imagem ou PDF (opcional)</label>
             {receiptPreview ? (
-              <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border)' }}>
-                <img
-                  src={receiptPreview}
-                  alt="Comprovante"
-                  style={{ width: '100%', maxHeight: 190, objectFit: 'cover', display: 'block' }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  style={{ position: 'absolute', top: 10, right: 10, background: 'var(--surface)' }}
-                  onClick={() => {
-                    setReceiptPreview('');
-                    setReceiptDataUrl('');
-                    setRemoveReceipt(true);
+              isPdfUrl(receiptPreview) ? (
+                <div
+                  className="card-soft"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
                   }}
                 >
-                  <Trash2 size={14} /> Remover
-                </button>
-              </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <FileText size={22} color="var(--primary)" />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                        {receiptFileNameLabel || 'Documento PDF anexado'}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        Comprovante em PDF pronto para salvar
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    onClick={() => {
+                      setReceiptPreview('');
+                      setReceiptFileNameLabel('');
+                      setReceiptDataUrl('');
+                      setRemoveReceipt(true);
+                    }}
+                  >
+                    <Trash2 size={14} /> Remover
+                  </button>
+                </div>
+              ) : (
+                <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border)' }}>
+                  <img
+                    src={receiptPreview}
+                    alt="Comprovante"
+                    style={{ width: '100%', maxHeight: 190, objectFit: 'cover', display: 'block' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-danger-outline btn-sm"
+                    style={{ position: 'absolute', top: 10, right: 10, background: 'var(--surface)' }}
+                    onClick={() => {
+                      setReceiptPreview('');
+                      setReceiptFileNameLabel('');
+                      setReceiptDataUrl('');
+                      setRemoveReceipt(true);
+                    }}
+                  >
+                    <Trash2 size={14} /> Remover
+                  </button>
+                </div>
+              )
             ) : (
               <label
                 className="card-soft"
@@ -421,8 +465,13 @@ export default function TransactionModal({
                   fontWeight: 700,
                 }}
               >
-                <Camera size={18} /> Anexar foto ou imagem do comprovante
-                <input type="file" accept="image/*" hidden onChange={handleFilePicked} />
+                <Camera size={18} /> Anexar foto, imagem ou PDF do comprovante
+                <input
+                  type="file"
+                  accept="image/*,application/pdf,.pdf"
+                  hidden
+                  onChange={handleFilePicked}
+                />
               </label>
             )}
           </div>

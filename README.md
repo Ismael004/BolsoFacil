@@ -1,6 +1,6 @@
 # BolsoFácil — Ecossistema Completo (App Android + Web + Família & Feed)
 
-Plataforma integrada de rotina financeira pessoal e compartilhada (**Android Nativo + Web Minimalista estilo PicPay + Servidor de Sincronização**), desenvolvida com foco em simplicidade, controle de gastos essenciais, divisão de contas básicas para universitários/famílias e compartilhamento social com privacidade de valores.
+Plataforma integrada de rotina financeira pessoal e compartilhada (**Android Nativo + Web Minimalista estilo PicPay + Servidor de Sincronização**), desenvolvida com foco em simplicidade, controle de gastos essenciais, comprovantes em **imagem ou PDF**, divisão de contas básicas em família ou grupo e compartilhamento social com privacidade de valores.
 
 ---
 
@@ -9,15 +9,15 @@ Plataforma integrada de rotina financeira pessoal e compartilhada (**Android Nat
 1. **Aplicativo Android Nativo (`app/`):**
    - Arquitetura **Offline-First** com **Kotlin**, **Jetpack Compose (Material 3)**, **Room (SQLite)** e **DataStore**.
    - Funciona **100% offline** sem obrigação de conta, e oferece sincronização bidirecional opcional com o site (**lançamentos, categorias, orçamento mensal e imagens de comprovantes**).
-   - Abas dedicadas para **Início**, **Extrato**, **Família / República**, **Feed Financeiro** e **Mais Opções** (Análises, Categorias, Galeria de Comprovantes e Exportação CSV).
+   - Abas dedicadas para **Início**, **Extrato**, **Família & Grupos**, **Feed Financeiro** e **Mais Opções** (Análises, Categorias, Galeria de Comprovantes em imagem/PDF e Exportação CSV).
 
 2. **BolsoFácil Web — Mobile-First & Desktop (`web/`):**
-   - Interface minimalista, rápida e direta inspirada no **PicPay**, adaptada tanto para celulares quanto para computadores (sidebar desktop + bento grid).
-   - **Cofrinhos (Metas):** Guarde e resgate valores para reserva de emergência, formatura ou objetivos pessoais.
-   - **Sistema de Família / República Universitária:**
-     - Uma pessoa (**Autor**) cria a família/república e convida integrantes por **Código de Convite (`BF-XXXXX`)** ou por **`@usuário` / e-mail**.
-     - Definição de **Contas Básicas da Casa** (*Aluguel*, *Energia*, *Água*, *Internet*, *Gás*, *Mercado Coletivo*) com divisão igualitária automática, valor por quarto/pessoa ou responsável único.
-     - Moradores informam o pagamento anexando o comprovante, e **o Autor confirma se cada conta básica foi paga** (com opção de registrar automaticamente na despesa pessoal).
+   - Interface minimalista, rápida e direta inspirada no **PicPay**, adaptada tanto para celulares quanto para computadores (sidebar desktop + bento grid), com frases simples de resumo da rotina logo no topo.
+   - **Cofrinhos (Metas):** Guarde e resgate valores para reserva de emergência, viagens ou objetivos pessoais.
+   - **Sistema de Família & Contas Compartilhadas:**
+     - Uma pessoa (**Autor**) cria a família ou grupo compartilhado e convida participantes por **Código de Convite (`BF-XXXXX`)** ou por **`@usuário` / e-mail**.
+     - Definição de **Contas Básicas** (*Aluguel*, *Energia*, *Água*, *Internet*, *Gás*, *Mercado*) com divisão igualitária automática, valor personalizado por integrante ou responsável único.
+     - Integrantes informam o pagamento anexando o comprovante em **foto ou PDF**, e **o Autor confirma se cada conta básica foi paga** (com opção de registrar automaticamente na despesa pessoal).
    - **Feed Financeiro estilo Instagram (com Privacidade de Valor):**
      - Publique compras, contas pagas ou conquistas com foto ou card estilizado.
      - **Sem obrigação de mostrar quanto gastou:** por padrão o valor fica oculto (`Valor privado 🔒`, omitido diretamente pela API no servidor), com curtidas e comentários em tempo real.

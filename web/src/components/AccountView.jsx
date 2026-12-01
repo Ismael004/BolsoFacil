@@ -196,7 +196,7 @@ export default function AccountView({
             >
               <input
                 className="input"
-                placeholder="Objetivo (ex: Reserva Universitária, Notebook)"
+                placeholder="Objetivo (ex: Reserva de Emergência, Viagem, Notebook)"
                 value={cofName}
                 onChange={(e) => setCofName(e.target.value)}
                 required

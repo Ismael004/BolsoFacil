@@ -324,7 +324,7 @@ fun FamilyMobileScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Família & República") },
+                title = { Text("Família & Grupos") },
                 actions = {
                     if (state.session.isLoggedIn) {
                         IconButton(onClick = viewModel::refreshFamiliesAndFeed) {
@@ -355,7 +355,7 @@ fun FamilyMobileScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.Groups,
                     title = "Conecte sua conta para usar Família",
-                    subtitle = "Crie sua Família ou República Universitária, convide moradores e confirme quem pagou as contas básicas.",
+                    subtitle = "Crie sua família ou grupo compartilhado, convide participantes e confirme quem pagou as contas básicas.",
                     actionLabel = "Conectar Conta BolsoFácil",
                     onActionClick = onOpenCloudSync,
                 )
@@ -404,8 +404,8 @@ fun FamilyMobileScreen(
                         EmptyStateView(
                             icon = Icons.Rounded.Groups,
                             title = "Nenhum grupo ainda",
-                            subtitle = "Crie sua república universitária ou família ou entre usando o código de convite.",
-                            actionLabel = "Criar Família / República",
+                            subtitle = "Crie sua família ou grupo compartilhado ou entre usando o código de convite.",
+                            actionLabel = "Criar Família / Grupo",
                             onActionClick = { showCreateGroup = true },
                         )
                     }
@@ -531,13 +531,13 @@ fun FamilyMobileScreen(
     if (showCreateGroup) {
         AlertDialog(
             onDismissRequest = { showCreateGroup = false },
-            title = { Text("Criar Família ou República") },
+            title = { Text("Criar Família ou Grupo") },
             text = {
                 OutlinedTextField(
                     value = groupName,
                     onValueChange = { groupName = it },
                     label = { Text("Nome do grupo") },
-                    placeholder = { Text("Ex: República Engenharia 402") },
+                    placeholder = { Text("Ex: Família Silva ou Contas de Casa") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -546,7 +546,7 @@ fun FamilyMobileScreen(
                 TextButton(
                     onClick = {
                         if (groupName.isNotBlank()) {
-                            viewModel.createFamily(groupName.trim(), "REPUBLICA")
+                            viewModel.createFamily(groupName.trim(), "FAMILY")
                             groupName = ""
                             showCreateGroup = false
                         }

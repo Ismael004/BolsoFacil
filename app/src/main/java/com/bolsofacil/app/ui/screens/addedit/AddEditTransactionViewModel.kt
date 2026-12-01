@@ -169,6 +169,24 @@ class AddEditTransactionViewModel(
         }
     }
 
+    fun onPdfUriPicked(uri: Uri) {
+        viewModelScope.launch {
+            formState.update { it.copy(isProcessingImage = true, imageError = null) }
+            receiptStorageManager.saveReceiptFromPdfUri(uri)
+                .onSuccess { newFileName ->
+                    applyNewReceiptFile(newFileName)
+                }
+                .onFailure { error ->
+                    formState.update {
+                        it.copy(
+                            isProcessingImage = false,
+                            imageError = error.message ?: "Erro ao anexar comprovante em PDF.",
+                        )
+                    }
+                }
+        }
+    }
+
     fun onCameraPhotoCaptured(tempFile: File) {
         viewModelScope.launch {
             formState.update { it.copy(isProcessingImage = true, imageError = null) }

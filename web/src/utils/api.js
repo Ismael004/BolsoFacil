@@ -156,6 +156,42 @@ export function formatRelativeTime(timestamp) {
   return new Date(timestamp).toLocaleDateString('pt-BR');
 }
 
+export function isPdfUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const lower = url.toLowerCase();
+  return lower.endsWith('.pdf') || lower.startsWith('data:application/pdf');
+}
+
+export async function fileToAttachmentDataUrl(file) {
+  const isPdf =
+    file.type === 'application/pdf' ||
+    String(file.name || '').toLowerCase().endsWith('.pdf');
+
+  if (isPdf) {
+    if (file.size > 12 * 1024 * 1024) {
+      throw new Error('O PDF excede o tamanho máximo de 12 MB.');
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Falha ao ler o arquivo PDF.'));
+      reader.onload = () =>
+        resolve({
+          dataUrl: reader.result,
+          isPdf: true,
+          fileName: file.name || 'comprovante.pdf',
+        });
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const dataUrl = await fileToCompressedDataUrl(file);
+  return {
+    dataUrl,
+    isPdf: false,
+    fileName: file.name || 'comprovante.jpg',
+  };
+}
+
 export async function fileToCompressedDataUrl(file, maxDim = 1400, quality = 0.84) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

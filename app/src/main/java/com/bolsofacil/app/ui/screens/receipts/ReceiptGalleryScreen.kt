@@ -1,5 +1,6 @@
 package com.bolsofacil.app.ui.screens.receipts
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -16,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,7 +79,7 @@ fun ReceiptGalleryScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.PhotoLibrary,
                     title = "Nenhum comprovante salvo",
-                    subtitle = "Ao registrar um gasto, tire uma foto ou selecione uma imagem da galeria para guardar seus recibos offline.",
+                    subtitle = "Ao registrar um gasto, anexe foto, imagem da galeria ou arquivo PDF para guardar seus recibos offline.",
                 )
             }
         } else {
@@ -92,6 +95,7 @@ fun ReceiptGalleryScreen(
                 items(items, key = { it.transaction.id }) { item ->
                     val tx = item.transaction
                     val fileName = tx.receiptFileName ?: return@items
+                    val isPdf = fileName.endsWith(".pdf", ignoreCase = true)
                     val file = viewModel.getReceiptFile(fileName)
                     val formattedDate = DateUtils.formatDateBr(tx.dateEpochDay)
                     val formattedAmount = CurrencyFormatter.formatCents(tx.amountCents)
@@ -111,14 +115,41 @@ fun ReceiptGalleryScreen(
                             },
                     ) {
                         Column {
-                            AsyncImage(
-                                model = file,
-                                contentDescription = tx.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(140.dp),
-                            )
+                            if (isPdf) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PictureAsPdf,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(40.dp),
+                                        )
+                                        Text(
+                                            text = "Documento PDF",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            } else {
+                                AsyncImage(
+                                    model = file,
+                                    contentDescription = tx.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp),
+                                )
+                            }
                             Column(
                                 modifier = Modifier.padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),

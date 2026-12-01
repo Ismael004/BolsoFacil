@@ -70,6 +70,49 @@ export default function DashboardView({
     waitingAuthorConfirmations: 0,
   };
 
+  const routinePhrases = [];
+  if (!dashboard?.summary || dashboard.summary.transactionCount === 0) {
+    routinePhrases.push('Seu mês está começando limpo — registre cada gasto ou entrada em poucos segundos.');
+    routinePhrases.push('Separe o que é essencial do que é extra para manter o controle sem esforço.');
+    routinePhrases.push('Anexe fotos ou PDFs dos seus comprovantes para consultar sempre que precisar.');
+  } else {
+    if (summary.balanceCents >= 0) {
+      routinePhrases.push(
+        hide
+          ? 'Seu saldo neste mês segue positivo e equilibrado.'
+          : `Seu saldo neste mês está positivo em ${formatCurrency(summary.balanceCents)}.`
+      );
+    } else {
+      routinePhrases.push(
+        hide
+          ? 'Atenção na rotina: suas despesas superaram as entradas neste mês.'
+          : `Atenção: as saídas deste mês superaram as entradas em ${formatCurrency(-summary.balanceCents)}.`
+      );
+    }
+    if (summary.totalExpenseCents > 0) {
+      routinePhrases.push(
+        `${essentialPct}% das suas despesas foram destinadas a gastos essenciais do dia a dia.`
+      );
+    }
+    if (budgetCents > 0) {
+      if (budgetCents >= summary.totalExpenseCents) {
+        routinePhrases.push(
+          hide
+            ? 'Você continua dentro da meta de orçamento mensal definida.'
+            : `Você ainda tem ${formatCurrency(budgetCents - summary.totalExpenseCents)} livres dentro da sua meta mensal.`
+        );
+      } else {
+        routinePhrases.push('Seu limite mensal foi atingido — priorize apenas o essencial nos próximos dias.');
+      }
+    } else if (summary.receiptCount > 0) {
+      routinePhrases.push(
+        `Você já guardou ${summary.receiptCount} comprovante(s) em imagem ou PDF neste mês.`
+      );
+    } else {
+      routinePhrases.push('Defina um limite mensal abaixo para acompanhar seu ritmo diário com clareza.');
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* Top Routine Header */}
@@ -104,6 +147,42 @@ export default function DashboardView({
             <ChevronRight size={18} />
           </button>
         </div>
+      </div>
+
+      {/* Frases Simples em Resumo da Rotina */}
+      <div
+        className="card"
+        style={{
+          padding: '14px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 7,
+        }}
+      >
+        {routinePhrases.map((phrase, idx) => (
+          <div
+            key={idx}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 9,
+              fontSize: 13.5,
+              color: idx === 0 ? 'var(--text)' : 'var(--muted)',
+              fontWeight: idx === 0 ? 700 : 500,
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: idx === 0 ? 'var(--primary)' : 'var(--border)',
+                flexShrink: 0,
+              }}
+            />
+            <span>{phrase}</span>
+          </div>
+        ))}
       </div>
 
       {/* PicPay + BolsoFácil Balance Hero */}
@@ -282,7 +361,7 @@ export default function DashboardView({
         </a>
       </div>
 
-      {/* University / Family Bill Alerts */}
+      {/* Family / Shared Group Bill Alerts */}
       {(familyAlerts.waitingAuthorConfirmations > 0 || familyAlerts.pendingMyShares.length > 0) && (
         <div
           className="card"
@@ -298,11 +377,11 @@ export default function DashboardView({
           <div>
             <div style={{ fontWeight: 800, fontSize: 14.5 }}>
               {familyAlerts.waitingAuthorConfirmations > 0
-                ? `Você tem ${familyAlerts.waitingAuthorConfirmations} pagamento(s) da casa aguardando sua confirmação como Autor!`
-                : `Você possui ${familyAlerts.pendingMyShares.length} conta(s) básica(s) da família/república em aberto.`}
+                ? `Você tem ${familyAlerts.waitingAuthorConfirmations} pagamento(s) do grupo aguardando sua confirmação como Autor!`
+                : `Você possui ${familyAlerts.pendingMyShares.length} conta(s) básica(s) compartilhada(s) em aberto.`}
             </div>
             <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-              Acompanhe os comprovantes e mantenha as contas básicas da casa em dia.
+              Acompanhe os comprovantes e mantenha as contas compartilhadas em dia.
             </div>
           </div>
           <button
@@ -310,7 +389,7 @@ export default function DashboardView({
             className="btn btn-soft btn-sm"
             onClick={() => onNavigateTab('family')}
           >
-            Ver contas da família
+            Ver contas do grupo
           </button>
         </div>
       )}
@@ -512,7 +591,7 @@ export default function DashboardView({
                               }}
                               title="Ver comprovante"
                             >
-                              <Receipt size={11} /> Recibo
+                              <Receipt size={11} /> {tx.isPdfReceipt ? 'PDF' : 'Recibo'}
                             </button>
                           )}
                         </div>

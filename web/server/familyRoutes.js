@@ -39,6 +39,7 @@ function enrichFamily(family, state, currentUserId, competenceMonth = null) {
     const shares = bill.shares.map((s) => ({
       ...s,
       receiptUrl: s.receiptFileName ? `/uploads/${s.receiptFileName}` : null,
+      isPdfReceipt: Boolean(s.receiptFileName && s.receiptFileName.toLowerCase().endsWith('.pdf')),
       user: enrichUserBrief(usersById.get(s.userId)),
       confirmedBy: s.confirmedByUserId ? enrichUserBrief(usersById.get(s.confirmedByUserId)) : null,
     }));
@@ -73,7 +74,7 @@ function enrichFamily(family, state, currentUserId, competenceMonth = null) {
     id: family.id,
     name: family.name,
     description: family.description,
-    groupType: family.groupType || 'REPUBLICA',
+    groupType: family.groupType || 'FAMILY',
     closingDay: family.closingDay || 10,
     inviteCode: family.inviteCode,
     ownerId: family.ownerId,
@@ -110,7 +111,7 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
         return {
           ...inv,
           familyName: fam?.name || 'Família',
-          groupType: fam?.groupType || 'REPUBLICA',
+          groupType: fam?.groupType || 'FAMILY',
           invitedBy: enrichUserBrief(usersById.get(inv.invitedByUserId)),
         };
       });
@@ -118,15 +119,15 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
     return { families: myFamilies, pendingInvites };
   }
 
-  // POST /api/families (Create Family / República Universitária)
+  // POST /api/families (Create Family or Shared Group)
   if (method === 'POST' && pathname === '/api/families') {
     const name = String(body.name || '').trim();
     if (name.length < 2) {
-      throw new HttpError(400, 'Informe o nome da Família ou República.');
+      throw new HttpError(400, 'Informe o nome da Família ou Grupo.');
     }
-    const groupType = ['REPUBLICA', 'FAMILY', 'COUPLE'].includes(body.groupType)
+    const groupType = ['FAMILY', 'HOUSEHOLD', 'COUPLE', 'GROUP'].includes(body.groupType)
       ? body.groupType
-      : 'REPUBLICA';
+      : 'FAMILY';
     const closingDay = Math.min(28, Math.max(1, Number(body.closingDay) || 10));
 
     let inviteCode = generateInviteCode();
@@ -228,9 +229,9 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
   const familyId = Number(famIdMatch[1]);
   const subPath = famIdMatch[2] || '';
   const family = state.families.find((f) => f.id === familyId);
-  if (!family) throw new HttpError(404, 'Família / República não encontrada.');
+  if (!family) throw new HttpError(404, 'Família ou grupo não encontrado.');
   const isMember = family.members.some((m) => m.userId === user.id);
-  if (!isMember) throw new HttpError(403, 'Você não faz parte desta família/república.');
+  if (!isMember) throw new HttpError(403, 'Você não faz parte desta família ou grupo.');
   const isAuthor = family.ownerId === user.id;
 
   // GET /api/families/:id
@@ -457,7 +458,7 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
         categoryId: matchedCat.id,
         dateEpochDay: todayEpochDay(),
         paymentMethod: share.paymentMethod || 'PIX',
-        notes: `Cota da conta básica familiar/universitária`,
+        notes: 'Cota de conta básica compartilhada',
         receiptFileName: share.receiptFileName,
         createdAt: Date.now(),
         updatedAt: Date.now(),

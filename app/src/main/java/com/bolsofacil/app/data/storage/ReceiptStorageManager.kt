@@ -91,6 +91,24 @@ class ReceiptStorageManager(private val context: Context) {
         }
     }
 
+    suspend fun saveReceiptFromPdfUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.readBytes()
+            } ?: error("Não foi possível ler o arquivo PDF selecionado.")
+
+            if (bytes.isEmpty()) error("Arquivo PDF vazio.")
+            if (bytes.size > 12 * 1024 * 1024) {
+                error("O arquivo PDF excede o limite de 12 MB.")
+            }
+
+            val fileName = "receipt_${UUID.randomUUID()}.pdf"
+            val outFile = File(receiptsDir, fileName)
+            outFile.writeBytes(bytes)
+            fileName
+        }
+    }
+
     fun getReceiptFile(fileName: String): File = File(receiptsDir, fileName)
 
     fun deleteReceipt(fileName: String?) {
@@ -123,10 +141,14 @@ class ReceiptStorageManager(private val context: Context) {
     fun saveReceiptFromBase64(base64Data: String?): String? {
         if (base64Data.isNullOrBlank()) return null
         return runCatching {
+            val isPdfHeader = base64Data.startsWith("data:application/pdf", ignoreCase = true)
             val cleaned = base64Data.substringAfter("base64,", base64Data)
             val bytes = Base64.decode(cleaned, Base64.DEFAULT)
             if (bytes.isEmpty()) return null
-            val fileName = "receipt_${UUID.randomUUID()}.jpg"
+            val isPdfMagic = bytes.size >= 5 &&
+                String(bytes.copyOfRange(0, 5), Charsets.US_ASCII) == "%PDF-"
+            val ext = if (isPdfHeader || isPdfMagic) "pdf" else "jpg"
+            val fileName = "receipt_${UUID.randomUUID()}.$ext"
             val outFile = File(receiptsDir, fileName)
             outFile.writeBytes(bytes)
             fileName

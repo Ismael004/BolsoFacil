@@ -18,6 +18,7 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
   '.ico': 'image/x-icon',
 };
 
@@ -60,11 +61,15 @@ export function createApiServer({ store, distDir }) {
           return;
         }
         const ext = path.extname(imgPath).toLowerCase();
-        res.writeHead(200, {
-          'Content-Type': MIME_TYPES[ext] || 'image/jpeg',
+        const headers = {
+          'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
           'Cache-Control': 'public, max-age=86400',
           'Access-Control-Allow-Origin': '*',
-        });
+        };
+        if (ext === '.pdf') {
+          headers['Content-Disposition'] = `inline; filename="${path.basename(imgPath)}"`;
+        }
+        res.writeHead(200, headers);
         fs.createReadStream(imgPath).pipe(res);
         return;
       }

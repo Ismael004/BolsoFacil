@@ -36,9 +36,10 @@ export function handleAuthRoutes({ method, pathname, body, user, store }) {
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const accountType = ['UNIVERSITY', 'PERSONAL', 'FAMILY'].includes(body.accountType)
+    const validAccountTypes = ['PERSONAL', 'FAMILY', 'SHARED'];
+    const accountType = validAccountTypes.includes(body.accountType)
       ? body.accountType
-      : 'UNIVERSITY';
+      : 'PERSONAL';
 
     if (name.length < 2) throw new HttpError(400, 'Informe seu nome completo.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -83,7 +84,7 @@ export function handleAuthRoutes({ method, pathname, body, user, store }) {
       userId: newUser.id,
       type: 'WELCOME',
       title: 'Bem-vindo ao BolsoFácil!',
-      message: 'Sua conta está pronta. Sincronize com o app Android, crie sua Família/República ou poste no Feed.',
+      message: 'Sua conta está pronta. Sincronize com o app Android, crie sua Família ou Grupo e publique no Feed.',
       linkTab: 'dashboard',
     });
     store.persist();
@@ -175,7 +176,7 @@ export function handleAuthRoutes({ method, pathname, body, user, store }) {
     }
     if (body.bio !== undefined) user.bio = String(body.bio).trim().slice(0, 160);
     if (body.avatarColor !== undefined) user.avatarColor = String(body.avatarColor);
-    if (body.accountType !== undefined && ['UNIVERSITY', 'PERSONAL', 'FAMILY'].includes(body.accountType)) {
+    if (body.accountType !== undefined && ['PERSONAL', 'FAMILY', 'SHARED'].includes(body.accountType)) {
       user.accountType = body.accountType;
     }
     if (body.monthlyBudgetCents !== undefined) {

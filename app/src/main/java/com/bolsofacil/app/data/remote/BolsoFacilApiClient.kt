@@ -168,7 +168,7 @@ class BolsoFacilApiClient {
             .put("username", username.trim())
             .put("email", email.trim())
             .put("password", password)
-            .put("accountType", "UNIVERSITY")
+            .put("accountType", "PERSONAL")
         val res = requestJson(serverUrl, "/api/auth/register", method = "POST", body = body)
         val user = res.getJSONObject("user")
         return RemoteAuthResult(
@@ -394,7 +394,7 @@ class BolsoFacilApiClient {
         return RemoteFamilyGroup(
             id = obj.getLong("id"),
             name = obj.getString("name"),
-            groupType = obj.optString("groupType", "REPUBLICA"),
+            groupType = obj.optString("groupType", "FAMILY"),
             inviteCode = obj.getString("inviteCode"),
             isCurrentUserAuthor = obj.optBoolean("isCurrentUserAuthor", false),
             memberCount = members.length(),

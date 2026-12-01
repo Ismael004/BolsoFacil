@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -163,53 +164,94 @@ fun TransactionDetailSheet(
 
             val receiptFileName = tx.receiptFileName
             if (!receiptFileName.isNullOrBlank() && receiptFile != null && receiptFile.exists()) {
+                val isPdf = receiptFileName.endsWith(".pdf", ignoreCase = true)
                 HorizontalDivider()
                 Text(
-                    text = "Comprovante anexado",
+                    text = if (isPdf) "Comprovante em PDF anexado" else "Comprovante anexado",
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            onOpenReceipt(
-                                receiptFileName,
-                                tx.title,
-                                "${DateUtils.formatDateBr(tx.dateEpochDay)} • $formattedAmount",
-                            )
-                        },
-                ) {
-                    AsyncImage(
-                        model = receiptFile,
-                        contentDescription = "Comprovante de ${tx.title}",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
+                if (isPdf) {
                     Surface(
-                        color = Color.Black.copy(alpha = 0.6f),
-                        shape = RoundedCornerShape(999.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp),
+                            .fillMaxWidth()
+                            .clickable {
+                                onOpenReceipt(
+                                    receiptFileName,
+                                    tx.title,
+                                    "${DateUtils.formatDateBr(tx.dateEpochDay)} • $formattedAmount",
+                                )
+                            },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ZoomIn,
+                                imageVector = Icons.Rounded.PictureAsPdf,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp),
                             )
-                            Text(
-                                text = "Tocar para ampliar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                            )
+                            Column {
+                                Text(
+                                    text = "Abrir comprovante PDF",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    text = "Toque para visualizar ou compartilhar",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                onOpenReceipt(
+                                    receiptFileName,
+                                    tx.title,
+                                    "${DateUtils.formatDateBr(tx.dateEpochDay)} • $formattedAmount",
+                                )
+                            },
+                    ) {
+                        AsyncImage(
+                            model = receiptFile,
+                            contentDescription = "Comprovante de ${tx.title}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ZoomIn,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Tocar para ampliar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
                         }
                     }
                 }

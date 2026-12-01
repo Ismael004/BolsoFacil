@@ -386,7 +386,7 @@ export default function TransactionsView({
                               onViewReceipt(tx);
                             }}
                           >
-                            <Receipt size={11} /> Ver comprovante
+                            <Receipt size={11} /> {tx.isPdfReceipt ? 'Ver PDF' : 'Ver comprovante'}
                           </button>
                         )}
                       </div>

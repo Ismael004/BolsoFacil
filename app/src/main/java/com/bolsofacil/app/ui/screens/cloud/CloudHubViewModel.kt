@@ -167,7 +167,7 @@ class CloudHubViewModel(
                 apiClient.createFamily(s.serverUrl, s.authToken, name, groupType)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Família / República criada!")
+                _messages.emit("Família ou grupo criado com sucesso!")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao criar grupo.")
             }

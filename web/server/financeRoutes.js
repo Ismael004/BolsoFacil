@@ -30,6 +30,7 @@ function enrichTransaction(tx, categoriesMap) {
     isoDate: epochDayToIsoDate(tx.dateEpochDay),
     brDate: epochDayToBrDate(tx.dateEpochDay),
     receiptUrl: tx.receiptFileName ? `/uploads/${tx.receiptFileName}` : null,
+    isPdfReceipt: Boolean(tx.receiptFileName && tx.receiptFileName.toLowerCase().endsWith('.pdf')),
     category: cat,
   };
 }

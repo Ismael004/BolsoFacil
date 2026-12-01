@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "BolsoFácil Web & API de Sincronização — Controle financeiro, Família/República Universitária e Feed Social",
+  "description": "BolsoFácil Web & API de Sincronização — Controle financeiro, Família/Grupos e Feed Social",
   "scripts": {
     "start": "node server/index.js",
     "server": "node server/index.js",
