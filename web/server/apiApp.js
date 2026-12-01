@@ -41,23 +41,30 @@ export function createApiServer({ store, distDir }) {
       const pathname = urlObj.pathname;
       const searchParams = urlObj.searchParams;
 
-      // Healthcheck (used by Web & Android Sync connection test)
+      // Healthcheck & public app metadata (used by Web, Render & Android Sync test)
       if (method === 'GET' && pathname === '/api/health') {
+        const apkDownloadUrl =
+          String(process.env.APK_DOWNLOAD_URL || '').trim() ||
+          'https://github.com/Ismael004/BolsoFacil/releases/latest';
         sendJson(res, 200, {
           ok: true,
           service: 'BolsoFácil Sync & Web API',
           version: '2.0.0',
+          storageMode: store.storageMode || 'LOCAL_DISK',
+          apkDownloadUrl,
           timestamp: Date.now(),
         });
         return;
       }
 
-      // Serve uploaded receipt / feed images
+      // Serve uploaded receipt / feed images (restoring from Supabase Storage if needed)
       if (method === 'GET' && pathname.startsWith('/uploads/')) {
         const fileName = decodeURIComponent(pathname.slice('/uploads/'.length));
-        const imgPath = store.getImageFilePath(fileName);
+        const imgPath = store.ensureImageFilePath
+          ? await store.ensureImageFilePath(fileName)
+          : store.getImageFilePath(fileName);
         if (!imgPath) {
-          sendJson(res, 404, { error: 'Imagem não encontrada.' });
+          sendJson(res, 404, { error: 'Arquivo não encontrado.' });
           return;
         }
         const ext = path.extname(imgPath).toLowerCase();
@@ -116,7 +123,7 @@ export function createApiServer({ store, distDir }) {
           return;
         }
 
-        const financeResult = handleFinanceRoutes({
+        const financeResult = await handleFinanceRoutes({
           method,
           pathname,
           searchParams,

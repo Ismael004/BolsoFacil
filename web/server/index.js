@@ -13,11 +13,6 @@ const store = createStore({
   uploadsDir: path.join(rootDir, 'uploads'),
 });
 
-const server = createApiServer({
-  store,
-  distDir: path.join(rootDir, 'dist'),
-});
-
 function findLocalIpv4() {
   const nets = os.networkInterfaces();
   for (const list of Object.values(nets)) {
@@ -30,12 +25,36 @@ function findLocalIpv4() {
   return '127.0.0.1';
 }
 
-server.listen(PORT, '0.0.0.0', () => {
-  const lanIp = findLocalIpv4();
-  console.log(`\n==================================================`);
-  console.log(`  BolsoFácil Web & Sync Server ativo!`);
-  console.log(`  Computador (Web):   http://localhost:${PORT}`);
-  console.log(`  Emulador Android:   http://10.0.2.2:${PORT}`);
-  console.log(`  Celular no Wi-Fi:   http://${lanIp}:${PORT}`);
-  console.log(`==================================================\n`);
-});
+async function start() {
+  const initInfo = await store.init();
+
+  const server = createApiServer({
+    store,
+    distDir: path.join(rootDir, 'dist'),
+  });
+
+  server.listen(PORT, '0.0.0.0', () => {
+    const lanIp = findLocalIpv4();
+    console.log(`\n==================================================`);
+    console.log(`  BolsoFácil Web & Sync Server ativo!`);
+    console.log(`  Persistência:       ${initInfo.mode} (${store.storageMode})`);
+    console.log(`  Computador (Web):   http://localhost:${PORT}`);
+    console.log(`  Emulador Android:   http://10.0.2.2:${PORT}`);
+    console.log(`  Celular no Wi-Fi:   http://${lanIp}:${PORT}`);
+    console.log(`==================================================\n`);
+  });
+
+  async function gracefulShutdown() {
+    try {
+      await store.flush();
+    } finally {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 4000).unref();
+    }
+  }
+
+  process.on('SIGTERM', gracefulShutdown);
+  process.on('SIGINT', gracefulShutdown);
+}
+
+start();

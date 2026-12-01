@@ -92,7 +92,7 @@ export function computeSummaryAndBreakdowns(enrichedItems) {
   };
 }
 
-export function handleFinanceRoutes({ method, pathname, searchParams, body, user, store, res }) {
+export async function handleFinanceRoutes({ method, pathname, searchParams, body, user, store, res }) {
   if (!user) return undefined;
   const { state } = store;
   store.seedCategoriesForUser(user.id);
@@ -626,25 +626,29 @@ export function handleFinanceRoutes({ method, pathname, searchParams, body, user
 
     const finalCatMap = categoriesMap();
     const includeReceiptBase64 = Boolean(body.includeReceiptBase64);
-    const syncedTransactions = userTransactions().map((tx) => {
-      const enriched = enrichTransaction(tx, finalCatMap);
-      let receiptBase64 = null;
-      if (includeReceiptBase64 && tx.receiptFileName) {
-        const imgPath = path.join(store.uploadsDir, tx.receiptFileName);
-        if (fs.existsSync(imgPath)) {
-          try {
-            receiptBase64 = fs.readFileSync(imgPath).toString('base64');
-          } catch {
-            receiptBase64 = null;
+    const syncedTransactions = await Promise.all(
+      userTransactions().map(async (tx) => {
+        const enriched = enrichTransaction(tx, finalCatMap);
+        let receiptBase64 = null;
+        if (includeReceiptBase64 && tx.receiptFileName) {
+          const imgPath = store.ensureImageFilePath
+            ? await store.ensureImageFilePath(tx.receiptFileName)
+            : path.join(store.uploadsDir, tx.receiptFileName);
+          if (imgPath && fs.existsSync(imgPath)) {
+            try {
+              receiptBase64 = fs.readFileSync(imgPath).toString('base64');
+            } catch {
+              receiptBase64 = null;
+            }
           }
         }
-      }
-      return {
-        ...enriched,
-        categoryName: enriched.category.name,
-        receiptBase64,
-      };
-    });
+        return {
+          ...enriched,
+          categoryName: enriched.category.name,
+          receiptBase64,
+        };
+      })
+    );
 
     return {
       syncedAt: Date.now(),

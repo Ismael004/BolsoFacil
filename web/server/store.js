@@ -21,9 +21,26 @@ function initialDatabaseState() {
   };
 }
 
+function guessMimeFromExt(fileName) {
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
 export function createStore({ dataDir, uploadsDir }) {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(uploadsDir, { recursive: true });
+
+  const supabaseUrl = String(process.env.SUPABASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const supabaseKey = String(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || ''
+  ).trim();
+  const supabaseBucket = String(process.env.SUPABASE_BUCKET || 'bolsofacil-receipts').trim();
+  const isSupabaseEnabled = Boolean(supabaseUrl && supabaseKey);
 
   const dbPath = path.join(dataDir, 'bolsofacil-db.json');
   let state = initialDatabaseState();
@@ -36,13 +53,145 @@ export function createStore({ dataDir, uploadsDir }) {
       state = initialDatabaseState();
     }
   } else {
-    persist();
+    writeLocalDiskSnapshot();
+  }
+
+  function writeLocalDiskSnapshot() {
+    try {
+      const tmpPath = `${dbPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+      fs.renameSync(tmpPath, dbPath);
+    } catch {
+      // ignore transient local disk errors in ephemeral environments
+    }
+  }
+
+  function supabaseHeaders(extra = {}) {
+    return {
+      apikey: supabaseKey,
+      Authorization: `Bearer ${supabaseKey}`,
+      ...extra,
+    };
+  }
+
+  // Coalesced background persistence queue for Supabase Postgres
+  let dirtyCloud = false;
+  let syncingCloud = false;
+  let activeSyncPromise = null;
+  let lastCloudError = null;
+
+  async function pushStateSnapshotToSupabase(snapshotObj) {
+    const res = await fetch(`${supabaseUrl}/rest/v1/bolsofacil_state?on_conflict=id`, {
+      method: 'POST',
+      headers: supabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      }),
+      body: JSON.stringify({
+        id: 'main',
+        payload: snapshotObj,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase state sync HTTP ${res.status}: ${errText}`);
+    }
+  }
+
+  function scheduleCloudSync() {
+    if (!isSupabaseEnabled) return;
+    dirtyCloud = true;
+    if (syncingCloud) return;
+
+    syncingCloud = true;
+    activeSyncPromise = (async () => {
+      try {
+        while (dirtyCloud) {
+          dirtyCloud = false;
+          const snapshot = JSON.parse(JSON.stringify(state));
+          await pushStateSnapshotToSupabase(snapshot);
+          lastCloudError = null;
+        }
+      } catch (err) {
+        lastCloudError = err?.message || String(err);
+        console.error('[BolsoFácil Supabase] Erro ao sincronizar estado:', lastCloudError);
+      } finally {
+        syncingCloud = false;
+      }
+    })();
+  }
+
+  async function flush() {
+    if (activeSyncPromise) {
+      await activeSyncPromise;
+    }
+  }
+
+  async function ensureSupabaseBucket() {
+    if (!isSupabaseEnabled) return;
+    try {
+      await fetch(`${supabaseUrl}/storage/v1/bucket`, {
+        method: 'POST',
+        headers: supabaseHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          id: supabaseBucket,
+          name: supabaseBucket,
+          public: true,
+        }),
+      });
+    } catch {
+      // ignore if already exists or network transient
+    }
+  }
+
+  async function init() {
+    if (!isSupabaseEnabled) {
+      return { mode: 'LOCAL_DISK' };
+    }
+
+    await ensureSupabaseBucket();
+
+    try {
+      const res = await fetch(
+        `${supabaseUrl}/rest/v1/bolsofacil_state?id=eq.main&select=payload`,
+        {
+          method: 'GET',
+          headers: supabaseHeaders({ Accept: 'application/json' }),
+        }
+      );
+
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        console.error(
+          '\n[BolsoFácil Supabase] Aviso: tabela public.bolsofacil_state ainda não encontrada ou sem acesso.\n' +
+            'Execute o arquivo web/supabase-setup.sql no SQL Editor do Supabase.\n' +
+            `Detalhe: HTTP ${res.status} ${text}\n`
+        );
+        return { mode: 'SUPABASE_PENDING_TABLE', error: text };
+      }
+
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0 && rows[0]?.payload) {
+        state = { ...initialDatabaseState(), ...rows[0].payload };
+        writeLocalDiskSnapshot();
+        console.log('[BolsoFácil Supabase] Banco carregado da nuvem com sucesso!');
+      } else {
+        await pushStateSnapshotToSupabase(state);
+        console.log('[BolsoFácil Supabase] Estado inicial salvo no Supabase com sucesso!');
+      }
+      return { mode: 'SUPABASE' };
+    } catch (err) {
+      lastCloudError = err?.message || String(err);
+      console.error('[BolsoFácil Supabase] Falha ao inicializar conexão:', lastCloudError);
+      return { mode: 'LOCAL_FALLBACK', error: lastCloudError };
+    }
   }
 
   function persist() {
-    const tmpPath = `${dbPath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
-    fs.renameSync(tmpPath, dbPath);
+    writeLocalDiskSnapshot();
+    scheduleCloudSync();
   }
 
   function nextId() {
@@ -71,6 +220,29 @@ export function createStore({ dataDir, uploadsDir }) {
     return created;
   }
 
+  async function uploadBufferToSupabaseStorage(fileName, buffer, contentType) {
+    if (!isSupabaseEnabled) return;
+    try {
+      const res = await fetch(
+        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(supabaseBucket)}/${encodeURIComponent(fileName)}`,
+        {
+          method: 'POST',
+          headers: supabaseHeaders({
+            'Content-Type': contentType,
+            'x-upsert': 'true',
+          }),
+          body: buffer,
+        }
+      );
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        console.error(`[BolsoFácil Supabase Storage] Erro upload ${fileName}: ${res.status} ${txt}`);
+      }
+    } catch (err) {
+      console.error(`[BolsoFácil Supabase Storage] Falha upload ${fileName}:`, err?.message || err);
+    }
+  }
+
   function saveImageBase64(dataUrlOrBase64, prefix = 'img') {
     if (!dataUrlOrBase64 || typeof dataUrlOrBase64 !== 'string') return null;
     let mime = 'image/jpeg';
@@ -94,8 +266,13 @@ export function createStore({ dataDir, uploadsDir }) {
           : mime.includes('webp')
             ? 'webp'
             : 'jpg';
+    const finalMime = ext === 'pdf' ? 'application/pdf' : guessMimeFromExt(`x.${ext}`);
     const fileName = `${prefix}_${crypto.randomUUID()}.${ext}`;
     fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
+
+    if (isSupabaseEnabled) {
+      uploadBufferToSupabaseStorage(fileName, buffer, finalMime);
+    }
     return fileName;
   }
 
@@ -111,6 +288,15 @@ export function createStore({ dataDir, uploadsDir }) {
         // ignore unlink errors
       }
     }
+    if (isSupabaseEnabled) {
+      fetch(
+        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(supabaseBucket)}/${encodeURIComponent(fileName)}`,
+        {
+          method: 'DELETE',
+          headers: supabaseHeaders(),
+        }
+      ).catch(() => {});
+    }
   }
 
   function getImageFilePath(fileName) {
@@ -119,6 +305,33 @@ export function createStore({ dataDir, uploadsDir }) {
     }
     const full = path.join(uploadsDir, fileName);
     return fs.existsSync(full) ? full : null;
+  }
+
+  async function ensureImageFilePath(fileName) {
+    if (!fileName || fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
+      return null;
+    }
+    const full = path.join(uploadsDir, fileName);
+    if (fs.existsSync(full)) return full;
+    if (!isSupabaseEnabled) return null;
+
+    try {
+      const res = await fetch(
+        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(supabaseBucket)}/${encodeURIComponent(fileName)}`,
+        {
+          method: 'GET',
+          headers: supabaseHeaders(),
+        }
+      );
+      if (!res.ok) return null;
+      const arrBuf = await res.arrayBuffer();
+      const buf = Buffer.from(arrBuf);
+      if (buf.length === 0) return null;
+      fs.writeFileSync(full, buf);
+      return full;
+    } catch {
+      return null;
+    }
   }
 
   function addNotification({ userId, type, title, message, linkTab = 'dashboard' }) {
@@ -187,13 +400,22 @@ export function createStore({ dataDir, uploadsDir }) {
     get jwtSecret() {
       return state.jwtSecret;
     },
+    get storageMode() {
+      return isSupabaseEnabled ? 'SUPABASE' : 'LOCAL_DISK';
+    },
+    get lastCloudError() {
+      return lastCloudError;
+    },
     uploadsDir,
+    init,
+    flush,
     persist,
     nextId,
     seedCategoriesForUser,
     saveImageBase64,
     deleteImageFile,
     getImageFilePath,
+    ensureImageFilePath,
     addNotification,
     sanitizeUser,
     normalizeCategoryInput,

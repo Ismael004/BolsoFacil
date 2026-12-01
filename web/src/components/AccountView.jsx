@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Cloud,
+  Copy,
+  Download,
   LogOut,
   Moon,
   PiggyBank,
@@ -39,6 +42,10 @@ export default function AccountView({
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [serverHealth, setServerHealth] = useState({
+    storageMode: 'LOCAL_DISK',
+    apkDownloadUrl: 'https://github.com/Ismael004/BolsoFacil/releases/latest',
+  });
 
   const hide = Boolean(user?.hideValues);
 
@@ -53,6 +60,12 @@ export default function AccountView({
 
   useEffect(() => {
     loadCofrinhos();
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok) setServerHealth(d);
+      })
+      .catch(() => {});
   }, []);
 
   async function handleCreateCofrinho(e) {
@@ -301,21 +314,50 @@ export default function AccountView({
               </div>
             </div>
 
-            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+            <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 9, fontSize: 13 }}>
               <div>
-                <strong>1.</strong> Abra o aplicativo <strong>BolsoFácil</strong> no Android e toque na aba{' '}
-                <strong>Mais → Sincronização Web & Nuvem</strong>.
+                <strong>1.</strong> Baixe e abra o app <strong>BolsoFácil</strong> no Android e vá em{' '}
+                <strong>Mais → Sincronização Web & Conta</strong>.
               </div>
               <div>
-                <strong>2.</strong> No Emulador Android, o endereço padrão já vem preenchido como{' '}
-                <code>http://10.0.2.2:3333</code> (no celular via Wi-Fi use o IP local mostrado no terminal do servidor).
+                <strong>2.</strong> Cole a URL deste servidor no campo <em>URL do Servidor</em>:{' '}
+                <code>{serverOrigin}</code>
               </div>
               <div>
                 <strong>3.</strong> Entre com seu login <strong>@{user?.username}</strong> ({user?.email}) e toque em{' '}
                 <strong>Sincronizar Agora</strong>.
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--primary)', fontWeight: 700, marginTop: 4 }}>
-                <CheckCircle2 size={15} /> Servidor Web ativo em {serverOrigin}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--primary)', fontWeight: 700 }}>
+                  <CheckCircle2 size={15} /> Ativo em {serverOrigin}
+                </span>
+                <span className="badge badge-essential">
+                  <Cloud size={11} />{' '}
+                  {serverHealth.storageMode === 'SUPABASE'
+                    ? 'Banco Nuvem Supabase'
+                    : 'Banco Disco Local'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(serverOrigin);
+                    showToast(`URL ${serverOrigin} copiada!`);
+                  }}
+                >
+                  <Copy size={13} /> Copiar URL do Servidor
+                </button>
+                <a
+                  href={serverHealth.apkDownloadUrl || 'https://github.com/Ismael004/BolsoFacil/releases/latest'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-soft btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={13} /> Baixar APK Android
+                </a>
               </div>
             </div>
           </div>

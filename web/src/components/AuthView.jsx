@@ -1,8 +1,18 @@
-import React, { useState } from 'react';
-import { CheckCircle2, GraduationCap, Lock, ShieldCheck, Smartphone, Users, Wallet } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Download, GraduationCap, Lock, ShieldCheck, Smartphone, Users, Wallet } from 'lucide-react';
 import { apiFetch, setStoredToken } from '../utils/api.js';
 
 export default function AuthView({ onAuthenticated }) {
+  const [apkUrl, setApkUrl] = useState('https://github.com/Ismael004/BolsoFacil/releases/latest');
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.apkDownloadUrl) setApkUrl(d.apkDownloadUrl);
+      })
+      .catch(() => {});
+  }, []);
   const [mode, setMode] = useState('LOGIN'); // LOGIN | REGISTER | RECOVER
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -341,7 +351,7 @@ export default function AuthView({ onAuthenticated }) {
             </button>
           </form>
 
-          <div style={{ marginTop: 16, textAlign: 'center' }}>
+          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
             {mode === 'LOGIN' ? (
               <button
                 type="button"
@@ -369,6 +379,16 @@ export default function AuthView({ onAuthenticated }) {
                 </button>
               )
             )}
+
+            <a
+              href={apkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-soft btn-sm"
+              style={{ textDecoration: 'none', width: '100%' }}
+            >
+              <Download size={14} /> Baixar Aplicativo Android (.APK)
+            </a>
           </div>
         </div>
       </div>
