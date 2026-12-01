@@ -209,7 +209,15 @@ class CloudHubViewModel(
         }
     }
 
-    fun createFamilyBill(familyId: Long, title: String, amountText: String, dueDate: String) {
+    fun createFamilyBill(
+        familyId: Long,
+        title: String,
+        expenseKind: String,
+        amountText: String,
+        participantIds: List<Long>,
+        suggestedInstallments: Int,
+        markPayerSharePaid: Boolean,
+    ) {
         val cents = CurrencyFormatter.parseInputToCents(amountText)
         if (cents == null) {
             viewModelScope.launch { _messages.emit("Informe um valor válido maior que zero.") }
@@ -220,23 +228,85 @@ class CloudHubViewModel(
             if (!s.isLoggedIn) return@launch
             isBusy.value = true
             runCatching {
-                apiClient.createFamilyBill(s.serverUrl, s.authToken, familyId, title, cents, dueDate)
+                apiClient.createFamilyBill(
+                    serverUrl = s.serverUrl,
+                    token = s.authToken,
+                    familyId = familyId,
+                    title = title,
+                    expenseKind = expenseKind,
+                    totalAmountCents = cents,
+                    participantIds = participantIds,
+                    suggestedInstallments = suggestedInstallments,
+                    markPayerSharePaid = markPayerSharePaid,
+                )
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Conta básica adicionada!")
+                _messages.emit("Gasto compartilhado salvo na família!")
             }.onFailure { err ->
-                _messages.emit(err.message ?: "Erro ao criar conta básica.")
+                _messages.emit(err.message ?: "Erro ao salvar gasto compartilhado.")
             }
             isBusy.value = false
         }
     }
 
-    fun payShare(familyId: Long, billId: Long, memberUserId: Long) {
+    fun updateInstallments(familyId: Long, billId: Long, memberUserId: Long, installmentsTotal: Int) {
         viewModelScope.launch {
             val s = preferencesManager.cloudSession.first()
             if (!s.isLoggedIn) return@launch
             runCatching {
-                apiClient.payFamilyShare(s.serverUrl, s.authToken, familyId, billId, memberUserId)
+                apiClient.updateShareInstallments(
+                    s.serverUrl,
+                    s.authToken,
+                    familyId,
+                    billId,
+                    memberUserId,
+                    installmentsTotal,
+                )
+                families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
+            }.onSuccess {
+                _messages.emit("Parcelamento atualizado para ${installmentsTotal}x!")
+            }.onFailure { err ->
+                _messages.emit(err.message ?: "Erro ao atualizar parcelas.")
+            }
+        }
+    }
+
+    fun excludeMemberFromBill(familyId: Long, billId: Long, memberUserId: Long) {
+        viewModelScope.launch {
+            val s = preferencesManager.cloudSession.first()
+            if (!s.isLoggedIn) return@launch
+            runCatching {
+                apiClient.excludeMemberFromBill(s.serverUrl, s.authToken, familyId, billId, memberUserId)
+                families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
+            }.onSuccess {
+                _messages.emit("Integrante removido da compra e valores recalculados!")
+            }.onFailure { err ->
+                _messages.emit(err.message ?: "Erro ao excluir integrante.")
+            }
+        }
+    }
+
+    fun sendCharge(familyId: Long, targetUserId: Long, billId: Long?) {
+        viewModelScope.launch {
+            val s = preferencesManager.cloudSession.first()
+            if (!s.isLoggedIn) return@launch
+            runCatching {
+                apiClient.sendFamilyCharge(s.serverUrl, s.authToken, familyId, targetUserId, billId)
+                families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
+            }.onSuccess {
+                _messages.emit("Cobrança amigável enviada no BolsoFácil!")
+            }.onFailure { err ->
+                _messages.emit(err.message ?: "Erro ao enviar cobrança.")
+            }
+        }
+    }
+
+    fun payShare(familyId: Long, billId: Long, memberUserId: Long, settleFull: Boolean = false) {
+        viewModelScope.launch {
+            val s = preferencesManager.cloudSession.first()
+            if (!s.isLoggedIn) return@launch
+            runCatching {
+                apiClient.payFamilyShare(s.serverUrl, s.authToken, familyId, billId, memberUserId, settleFull)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
                 _messages.emit("Pagamento registrado!")

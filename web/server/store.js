@@ -15,6 +15,7 @@ function initialDatabaseState() {
     families: [],
     familyInvites: [],
     familyBills: [],
+    familyCharges: [],
     feedPosts: [],
     notifications: [],
   };

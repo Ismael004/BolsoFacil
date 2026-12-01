@@ -2,6 +2,8 @@ package com.bolsofacil.app.ui.screens.cloud
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -27,14 +31,18 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -294,7 +302,7 @@ fun CloudSyncScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FamilyMobileScreen(
     viewModel: CloudHubViewModel,
@@ -308,9 +316,12 @@ fun FamilyMobileScreen(
     var joinCode by remember { mutableStateOf("") }
 
     var addingBillFamilyId by remember { mutableStateOf<Long?>(null) }
+    var billExpenseKind by remember { mutableStateOf("MONTHLY_ESSENTIAL") }
     var billTitle by remember { mutableStateOf("") }
     var billAmount by remember { mutableStateOf("") }
-    var billDueDate by remember { mutableStateOf("10/12/2026") }
+    var billInstallments by remember { mutableStateOf(4) }
+    var selectedParticipantIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var markPayerPaid by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.session.isLoggedIn) {
         if (state.session.isLoggedIn) {
@@ -325,7 +336,7 @@ fun FamilyMobileScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Família & Grupos") },
+                title = { Text("Família & Divisão") },
                 actions = {
                     if (state.session.isLoggedIn) {
                         IconButton(onClick = viewModel::refreshFamiliesAndFeed) {
@@ -340,7 +351,7 @@ fun FamilyMobileScreen(
                 ExtendedFloatingActionButton(
                     onClick = { showCreateGroup = true },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Novo grupo") },
+                    text = { Text("Nova família") },
                 )
             }
         },
@@ -356,7 +367,7 @@ fun FamilyMobileScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.Groups,
                     title = "Conecte sua conta para usar Família",
-                    subtitle = "Crie sua família ou grupo compartilhado, convide participantes e confirme quem pagou as contas básicas.",
+                    subtitle = "Divida gastos mensais, comida da noite entre quem comeu, compras longas parceladas e envie cobranças.",
                     actionLabel = "Conectar Conta BolsoFácil",
                     onActionClick = onOpenCloudSync,
                 )
@@ -404,8 +415,8 @@ fun FamilyMobileScreen(
                     item {
                         EmptyStateView(
                             icon = Icons.Rounded.Groups,
-                            title = "Nenhum grupo ainda",
-                            subtitle = "Crie sua família ou grupo compartilhado ou entre usando o código de convite.",
+                            title = "Nenhuma família ainda",
+                            subtitle = "Crie sua família permanente ou entre usando o código de convite.",
                             actionLabel = "Criar Família / Grupo",
                             onActionClick = { showCreateGroup = true },
                         )
@@ -425,7 +436,7 @@ fun FamilyMobileScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(fam.name, style = MaterialTheme.typography.titleLarge)
                                         Text(
                                             text = "Convite: ${fam.inviteCode} • ${fam.memberCount} integrante(s)",
@@ -437,8 +448,18 @@ fun FamilyMobileScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        OutlinedButton(onClick = { addingBillFamilyId = fam.id }) {
-                                            Text("+ Conta")
+                                        OutlinedButton(
+                                            onClick = {
+                                                billExpenseKind = "MONTHLY_ESSENTIAL"
+                                                billTitle = ""
+                                                billAmount = ""
+                                                billInstallments = 4
+                                                selectedParticipantIds = fam.members.map { it.userId }.toSet()
+                                                markPayerPaid = false
+                                                addingBillFamilyId = fam.id
+                                            },
+                                        ) {
+                                            Text("+ Gasto")
                                         }
                                         if (fam.isCurrentUserAuthor) {
                                             IconButton(
@@ -463,23 +484,37 @@ fun FamilyMobileScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                     )
                                     Text(
-                                        text = "Confirmado: ${CurrencyFormatter.formatCents(fam.confirmedMonthCents)}",
+                                        text = "Pago: ${CurrencyFormatter.formatCents(fam.confirmedMonthCents)}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = IncomeGreen,
                                     )
                                 }
 
                                 fam.bills.forEach { bill ->
+                                    val kindLabel = when (bill.expenseKind) {
+                                        "FOOD_SPLIT" -> "Comida / Noite"
+                                        "LONG_TERM" -> "Compra Longa"
+                                        "MONTHLY_VARIABLE" -> "Mensal Variável"
+                                        else -> "Mensal Obrigatório"
+                                    }
                                     HorizontalDivider()
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = "${bill.title} (Venc. ${bill.dueDate})",
-                                                style = MaterialTheme.typography.titleMedium,
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = bill.title,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                )
+                                                Text(
+                                                    text = "$kindLabel • Pago ${CurrencyFormatter.formatCents(bill.confirmedCents)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                             Text(
                                                 text = CurrencyFormatter.formatCents(bill.totalAmountCents),
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -487,49 +522,115 @@ fun FamilyMobileScreen(
                                         }
 
                                         bill.shares.forEach { s ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = "${s.userName}: ${CurrencyFormatter.formatCents(s.amountCents)}",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                )
-                                                when (s.status) {
-                                                    "CONFIRMED" -> Text(
-                                                        text = "Confirmado ✓",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = IncomeGreen,
-                                                    )
-                                                    "WAITING_AUTHOR" -> {
-                                                        if (fam.isCurrentUserAuthor) {
-                                                            TextButton(
-                                                                onClick = {
-                                                                    viewModel.confirmShare(fam.id, bill.id, s.userId)
-                                                                },
-                                                            ) { Text("Confirmar Pago") }
-                                                        } else {
+                                            val isMe = s.userId == state.session.userId
+                                            val canManage = fam.isCurrentUserAuthor || bill.canCurrentUserManage
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        val instInfo = if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
+                                                            " (${s.paidInstallments}/${s.installmentsTotal}x)"
+                                                        } else ""
+                                                        Text(
+                                                            text = "${s.userName}: ${CurrencyFormatter.formatCents(s.amountCents)}$instInfo",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                        )
+                                                        if (s.paidAmountCents > 0 && s.status != "CONFIRMED") {
                                                             Text(
-                                                                text = "Aguardando Autor",
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = WarningAmber,
+                                                                text = "Já pagou ${CurrencyFormatter.formatCents(s.paidAmountCents)} • falta ${CurrencyFormatter.formatCents(s.remainingCents)}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = IncomeGreen,
                                                             )
                                                         }
                                                     }
-                                                    else -> {
-                                                        if (s.userId == state.session.userId || fam.isCurrentUserAuthor) {
-                                                            TextButton(
-                                                                onClick = {
-                                                                    viewModel.payShare(fam.id, bill.id, s.userId)
-                                                                },
-                                                            ) { Text("Paguei") }
-                                                        } else {
-                                                            Text(
-                                                                text = "Pendente",
+
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        when (s.status) {
+                                                            "CONFIRMED" -> Text(
+                                                                text = "Pago ✓",
                                                                 style = MaterialTheme.typography.labelMedium,
-                                                                color = ExpenseRed,
+                                                                color = IncomeGreen,
                                                             )
+                                                            "WAITING_AUTHOR" -> {
+                                                                if (canManage) {
+                                                                    TextButton(
+                                                                        onClick = {
+                                                                            viewModel.confirmShare(fam.id, bill.id, s.userId)
+                                                                        },
+                                                                    ) { Text("Confirmar") }
+                                                                } else {
+                                                                    Text(
+                                                                        text = "Aguardando",
+                                                                        style = MaterialTheme.typography.labelMedium,
+                                                                        color = WarningAmber,
+                                                                    )
+                                                                }
+                                                            }
+                                                            else -> {
+                                                                if (!isMe) {
+                                                                    IconButton(
+                                                                        onClick = {
+                                                                            viewModel.sendCharge(fam.id, s.userId, bill.id)
+                                                                        },
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = Icons.Rounded.NotificationsActive,
+                                                                            contentDescription = "Cobrar",
+                                                                            tint = WarningAmber,
+                                                                            modifier = Modifier.size(18.dp),
+                                                                        )
+                                                                    }
+                                                                }
+                                                                if (isMe || canManage) {
+                                                                    TextButton(
+                                                                        onClick = {
+                                                                            viewModel.payShare(fam.id, bill.id, s.userId)
+                                                                        },
+                                                                    ) {
+                                                                        Text(
+                                                                            if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
+                                                                                "Pagar 1x"
+                                                                            } else {
+                                                                                "Paguei"
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if (canManage && bill.shares.size > 1) {
+                                                            IconButton(
+                                                                onClick = {
+                                                                    viewModel.excludeMemberFromBill(fam.id, bill.id, s.userId)
+                                                                },
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.PersonRemove,
+                                                                    contentDescription = "Excluir da compra",
+                                                                    tint = ExpenseRed,
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                if (bill.expenseKind == "LONG_TERM" && s.status != "CONFIRMED" && (isMe || canManage)) {
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        listOf(1, 2, 3, 4, 6, 10, 12).forEach { n ->
+                                                            if (n >= s.paidInstallments + 1) {
+                                                                FilterChip(
+                                                                    selected = s.installmentsTotal == n,
+                                                                    onClick = {
+                                                                        viewModel.updateInstallments(fam.id, bill.id, s.userId, n)
+                                                                    },
+                                                                    label = { Text(if (n == 1) "À vista" else "${n}x") },
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -553,8 +654,8 @@ fun FamilyMobileScreen(
                 OutlinedTextField(
                     value = groupName,
                     onValueChange = { groupName = it },
-                    label = { Text("Nome do grupo") },
-                    placeholder = { Text("Ex: Família Silva ou Contas de Casa") },
+                    label = { Text("Nome da família") },
+                    placeholder = { Text("Ex: Família Silva ou Nossa Casa") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -577,16 +678,48 @@ fun FamilyMobileScreen(
     }
 
     addingBillFamilyId?.let { famId ->
+        val activeFam = state.families.find { it.id == famId }
         AlertDialog(
             onDismissRequest = { addingBillFamilyId = null },
-            title = { Text("Nova Conta Básica") },
+            title = { Text("Novo Gasto na Família") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "MONTHLY_ESSENTIAL" to "Obrigatório",
+                            "MONTHLY_VARIABLE" to "Variável",
+                            "FOOD_SPLIT" to "Comida / Noite",
+                            "LONG_TERM" to "Compra Longa",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = billExpenseKind == key,
+                                onClick = {
+                                    billExpenseKind = key
+                                    markPayerPaid = (key == "FOOD_SPLIT")
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = billTitle,
                         onValueChange = { billTitle = it },
-                        label = { Text("Conta (ex: Luz, Água, Aluguel)") },
+                        label = {
+                            Text(
+                                when (billExpenseKind) {
+                                    "FOOD_SPLIT" -> "Comida (ex: Pizza, Hambúrguer)"
+                                    "LONG_TERM" -> "Compra (ex: Micro-ondas)"
+                                    "MONTHLY_VARIABLE" -> "Gasto variável (ex: Limpeza)"
+                                    else -> "Gasto obrigatório (ex: Luz, Água)"
+                                }
+                            )
+                        },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = billAmount,
@@ -594,21 +727,66 @@ fun FamilyMobileScreen(
                         label = { Text("Valor total (R$)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = billDueDate,
-                        onValueChange = { billDueDate = it },
-                        label = { Text("Vencimento (DD/MM/AAAA)") },
-                        singleLine = true,
-                    )
+
+                    if (billExpenseKind == "LONG_TERM") {
+                        Text("Meses sugeridos (cada um pode alterar o seu):", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1, 3, 4, 6, 10, 12).forEach { n ->
+                                FilterChip(
+                                    selected = billInstallments == n,
+                                    onClick = { billInstallments = n },
+                                    label = { Text(if (n == 1) "À vista" else "${n}x") },
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeFam != null && activeFam.members.isNotEmpty()) {
+                        Text(
+                            text = if (billExpenseKind == "FOOD_SPLIT") "Quem comeu?" else "Quem participa?",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        activeFam.members.forEach { m ->
+                            val checked = selectedParticipantIds.contains(m.userId)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        selectedParticipantIds = if (isChecked) {
+                                            selectedParticipantIds + m.userId
+                                        } else {
+                                            selectedParticipantIds - m.userId
+                                        }
+                                    },
+                                )
+                                Text(m.name, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = markPayerPaid,
+                            onCheckedChange = { markPayerPaid = it },
+                        )
+                        Text("Já descontar minha própria parte como paga", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.createFamilyBill(famId, billTitle, billAmount, billDueDate)
-                        billTitle = ""
-                        billAmount = ""
+                        viewModel.createFamilyBill(
+                            familyId = famId,
+                            title = billTitle,
+                            expenseKind = billExpenseKind,
+                            amountText = billAmount,
+                            participantIds = selectedParticipantIds.toList(),
+                            suggestedInstallments = if (billExpenseKind == "LONG_TERM") billInstallments else 1,
+                            markPayerSharePaid = markPayerPaid,
+                        )
                         addingBillFamilyId = null
                     },
                 ) { Text("Salvar") }

@@ -44,10 +44,21 @@ data class RemoteSyncResponse(
     val deletedClientUids: Set<String>,
 )
 
+data class RemoteFamilyMember(
+    val userId: Long,
+    val name: String,
+    val username: String,
+)
+
 data class RemoteBillShare(
     val userId: Long,
     val userName: String,
     val amountCents: Long,
+    val paidAmountCents: Long,
+    val remainingCents: Long,
+    val nextInstallmentCents: Long,
+    val installmentsTotal: Int,
+    val paidInstallments: Int,
     val status: String,
     val paymentMethod: String?,
 )
@@ -55,10 +66,12 @@ data class RemoteBillShare(
 data class RemoteFamilyBill(
     val id: Long,
     val title: String,
+    val expenseKind: String,
     val categoryName: String,
     val totalAmountCents: Long,
-    val dueDate: String,
+    val confirmedCents: Long,
     val allConfirmed: Boolean,
+    val canCurrentUserManage: Boolean,
     val shares: List<RemoteBillShare>,
 )
 
@@ -67,8 +80,10 @@ data class RemoteFamilyGroup(
     val name: String,
     val groupType: String,
     val inviteCode: String,
+    val pixKey: String,
     val isCurrentUserAuthor: Boolean,
     val memberCount: Int,
+    val members: List<RemoteFamilyMember>,
     val totalMonthCents: Long,
     val confirmedMonthCents: Long,
     val bills: List<RemoteFamilyBill>,
@@ -311,15 +326,79 @@ class BolsoFacilApiClient {
         token: String,
         familyId: Long,
         title: String,
+        expenseKind: String,
         totalAmountCents: Long,
-        dueDate: String,
+        participantIds: List<Long>,
+        suggestedInstallments: Int,
+        markPayerSharePaid: Boolean,
     ): RemoteFamilyGroup {
+        val partArr = JSONArray()
+        participantIds.forEach { partArr.put(it) }
         val body = JSONObject()
             .put("title", title.trim())
+            .put("expenseKind", expenseKind)
             .put("totalAmountCents", totalAmountCents)
-            .put("dueDate", dueDate.trim())
             .put("splitMode", "EQUAL")
+            .put("participantIds", partArr)
+            .put("suggestedInstallments", suggestedInstallments)
+            .put("markPayerSharePaid", markPayerSharePaid)
         val res = requestJson(serverUrl, "/api/families/$familyId/bills", method = "POST", token = token, body = body)
+        return parseFamily(res.getJSONObject("family"))
+    }
+
+    suspend fun updateShareInstallments(
+        serverUrl: String,
+        token: String,
+        familyId: Long,
+        billId: Long,
+        memberUserId: Long,
+        installmentsTotal: Int,
+    ): RemoteFamilyGroup {
+        val body = JSONObject().put("installmentsTotal", installmentsTotal)
+        val res = requestJson(
+            serverUrl,
+            "/api/families/$familyId/bills/$billId/shares/$memberUserId/installments",
+            method = "PUT",
+            token = token,
+            body = body,
+        )
+        return parseFamily(res.getJSONObject("family"))
+    }
+
+    suspend fun excludeMemberFromBill(
+        serverUrl: String,
+        token: String,
+        familyId: Long,
+        billId: Long,
+        memberUserId: Long,
+    ): RemoteFamilyGroup {
+        val body = JSONObject().put("recalculate", true)
+        val res = requestJson(
+            serverUrl,
+            "/api/families/$familyId/bills/$billId/shares/$memberUserId/exclude",
+            method = "POST",
+            token = token,
+            body = body,
+        )
+        return parseFamily(res.getJSONObject("family"))
+    }
+
+    suspend fun sendFamilyCharge(
+        serverUrl: String,
+        token: String,
+        familyId: Long,
+        targetUserId: Long,
+        billId: Long?,
+    ): RemoteFamilyGroup {
+        val body = JSONObject().put("targetUserId", targetUserId).put("tone", "FRIENDLY")
+        if (billId != null) body.put("billId", billId)
+        val res = requestJson(
+            serverUrl,
+            "/api/families/$familyId/charges",
+            method = "POST",
+            token = token,
+            body = body,
+        )
         return parseFamily(res.getJSONObject("family"))
     }
 
@@ -329,8 +408,13 @@ class BolsoFacilApiClient {
         familyId: Long,
         billId: Long,
         memberUserId: Long,
+        settleFull: Boolean = false,
     ): RemoteFamilyGroup {
-        val body = JSONObject().put("paymentMethod", "PIX").put("recordPersonalExpense", false)
+        val body = JSONObject()
+            .put("paymentMethod", "PIX")
+            .put("settleFull", settleFull)
+            .put("installmentsCount", 1)
+            .put("recordPersonalExpense", false)
         val res = requestJson(
             serverUrl,
             "/api/families/$familyId/bills/$billId/shares/$memberUserId/pay",
@@ -361,7 +445,20 @@ class BolsoFacilApiClient {
 
     private fun parseFamily(obj: JSONObject): RemoteFamilyGroup {
         val stats = obj.optJSONObject("stats") ?: JSONObject()
-        val members = obj.optJSONArray("members") ?: JSONArray()
+        val membersArr = obj.optJSONArray("members") ?: JSONArray()
+        val parsedMembers = mutableListOf<RemoteFamilyMember>()
+        for (i in 0 until membersArr.length()) {
+            val m = membersArr.getJSONObject(i)
+            val u = m.optJSONObject("user") ?: JSONObject()
+            parsedMembers.add(
+                RemoteFamilyMember(
+                    userId = m.getLong("userId"),
+                    name = u.optString("name", "Integrante"),
+                    username = u.optString("username", "usuario"),
+                )
+            )
+        }
+
         val billsJson = obj.optJSONArray("bills") ?: JSONArray()
         val bills = mutableListOf<RemoteFamilyBill>()
 
@@ -372,11 +469,19 @@ class BolsoFacilApiClient {
             for (j in 0 until sharesJson.length()) {
                 val s = sharesJson.getJSONObject(j)
                 val u = s.optJSONObject("user") ?: JSONObject()
+                val amount = s.getLong("amountCents")
+                val paid = s.optLong("paidAmountCents", if (s.optString("status") == "CONFIRMED") amount else 0L)
+                val rem = s.optLong("remainingCents", (amount - paid).coerceAtLeast(0L))
                 shares.add(
                     RemoteBillShare(
                         userId = s.getLong("userId"),
                         userName = u.optString("name", "Integrante"),
-                        amountCents = s.getLong("amountCents"),
+                        amountCents = amount,
+                        paidAmountCents = paid,
+                        remainingCents = rem,
+                        nextInstallmentCents = s.optLong("nextInstallmentCents", rem),
+                        installmentsTotal = s.optInt("installmentsTotal", 1),
+                        paidInstallments = s.optInt("paidInstallments", 0),
                         status = s.getString("status"),
                         paymentMethod = if (s.isNull("paymentMethod")) null else s.optString("paymentMethod"),
                     )
@@ -386,10 +491,12 @@ class BolsoFacilApiClient {
                 RemoteFamilyBill(
                     id = b.getLong("id"),
                     title = b.getString("title"),
+                    expenseKind = b.optString("expenseKind", "MONTHLY_ESSENTIAL"),
                     categoryName = b.optString("categoryName", "Contas Básicas"),
                     totalAmountCents = b.getLong("totalAmountCents"),
-                    dueDate = b.optString("dueDate", ""),
+                    confirmedCents = b.optLong("confirmedCents", 0L),
                     allConfirmed = b.optBoolean("allConfirmed", false),
+                    canCurrentUserManage = b.optBoolean("canCurrentUserManage", false),
                     shares = shares,
                 )
             )
@@ -400,8 +507,10 @@ class BolsoFacilApiClient {
             name = obj.getString("name"),
             groupType = obj.optString("groupType", "FAMILY"),
             inviteCode = obj.getString("inviteCode"),
+            pixKey = obj.optString("pixKey", ""),
             isCurrentUserAuthor = obj.optBoolean("isCurrentUserAuthor", false),
-            memberCount = members.length(),
+            memberCount = parsedMembers.size,
+            members = parsedMembers,
             totalMonthCents = stats.optLong("totalMonthCents", 0L),
             confirmedMonthCents = stats.optLong("confirmedMonthCents", 0L),
             bills = bills,

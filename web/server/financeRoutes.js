@@ -142,20 +142,26 @@ export function handleFinanceRoutes({ method, pathname, searchParams, body, user
       if (!myFamilyIds.has(bill.familyId)) continue;
       const fam = state.families.find((f) => f.id === bill.familyId);
       if (!fam) continue;
-      if (fam.ownerId === user.id) {
-        waitingAuthorConfirmations += bill.shares.filter((s) => s.status === 'WAITING_AUTHOR').length;
+      if (fam.ownerId === user.id || bill.paidByUserId === user.id) {
+        waitingAuthorConfirmations += bill.shares.filter(
+          (s) => s.status === 'WAITING_AUTHOR' || (Number(s.pendingAmountCents) || 0) > 0
+        ).length;
       }
       const myShare = bill.shares.find((s) => s.userId === user.id);
       if (myShare && myShare.status !== 'CONFIRMED') {
-        pendingShares.push({
-          billId: bill.id,
-          familyId: fam.id,
-          familyName: fam.name,
-          title: bill.title,
-          dueDate: bill.dueDate,
-          amountCents: myShare.amountCents,
-          status: myShare.status,
-        });
+        const paidSoFar = Number(myShare.paidAmountCents) || 0;
+        const openCents = Math.max(0, myShare.amountCents - paidSoFar);
+        if (openCents > 0) {
+          pendingShares.push({
+            billId: bill.id,
+            familyId: fam.id,
+            familyName: fam.name,
+            title: bill.title,
+            dueDate: bill.dueDate || '',
+            amountCents: openCents,
+            status: myShare.status,
+          });
+        }
       }
     }
 
