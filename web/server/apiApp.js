@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { verifyToken } from './auth.js';
 import { handleAuthRoutes } from './authRoutes.js';
+import { handleSystemAndBackupRoutes } from './backupRoutes.js';
 import { handleFamilyRoutes } from './familyRoutes.js';
 import { handleFeedRoutes } from './feedRoutes.js';
 import { handleFinanceRoutes } from './financeRoutes.js';
@@ -138,7 +139,7 @@ export function createApiServer({ store, distDir }) {
           return;
         }
 
-        const familyResult = handleFamilyRoutes({
+        const familyResult = await handleFamilyRoutes({
           method,
           pathname,
           searchParams,
@@ -148,6 +149,19 @@ export function createApiServer({ store, distDir }) {
         });
         if (familyResult !== undefined) {
           sendJson(res, 200, familyResult);
+          return;
+        }
+
+        const systemResult = await handleSystemAndBackupRoutes({
+          method,
+          pathname,
+          searchParams,
+          body,
+          user,
+          store,
+        });
+        if (systemResult !== undefined) {
+          sendJson(res, 200, systemResult);
           return;
         }
 

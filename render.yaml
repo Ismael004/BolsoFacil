@@ -16,3 +16,5 @@ services:
         sync: false
       - key: APK_DOWNLOAD_URL
         value: https://github.com/Ismael004/BolsoFacil/releases/latest
+      - key: GOOGLE_SCRIPT_EMAIL_URL
+        value: https://script.google.com/macros/s/AKfycbyJWI8m4YArFDPZrVBFVR-ZCh7W-mDarTBjA6Zwxiaibp6rc34rAlnv36psVtIXyRSw/exec

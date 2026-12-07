@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { generateInviteCode } from './auth.js';
 import { currentYearMonth, formatCentsBr, todayEpochDay } from './dateCurrency.js';
 import { HttpError } from './httpHelpers.js';
+import { resolveMailSettings, sendChargeEmail } from './mailer.js';
 
 const VALID_EXPENSE_KINDS = [
   'MONTHLY_ESSENTIAL',
@@ -326,7 +327,7 @@ function enrichFamily(family, state, currentUserId, competenceMonth = null) {
   };
 }
 
-export function handleFamilyRoutes({ method, pathname, searchParams, body, user, store }) {
+export async function handleFamilyRoutes({ method, pathname, searchParams, body, user, store }) {
   if (!user) return undefined;
   const { state } = store;
   if (!Array.isArray(state.familyCharges)) {
@@ -1198,8 +1199,13 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
 
     const tone = ['FRIENDLY', 'CASUAL', 'DIRECT'].includes(body.tone) ? body.tone : 'FRIENDLY';
     const customMsg = String(body.message || '').trim();
+    const shouldSendEmail = Boolean(body.sendEmail);
+    const appUrl = String(body.appUrl || '').trim();
+    const mailCfg = resolveMailSettings(state);
     const now = Date.now();
     let sentCount = 0;
+    let emailSentCount = 0;
+    const emailErrors = [];
 
     const enrichedSnapshot = enrichFamily(
       family,
@@ -1290,6 +1296,29 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
         linkTab: 'family',
       });
       sentCount++;
+
+      if (shouldSendEmail && mailCfg.isConfigured) {
+        const targetUserObj = state.users.find((u) => u.id === targetUid);
+        if (targetUserObj?.email) {
+          try {
+            const mailRes = await sendChargeEmail({
+              storeState: state,
+              toEmail: targetUserObj.email,
+              toName: targetUserObj.name,
+              fromName: user.name,
+              familyName: family.name,
+              chargeTitle,
+              amountCents,
+              message: finalMessage,
+              pixKey,
+              appUrl,
+            });
+            if (mailRes.sent) emailSentCount++;
+          } catch (mailErr) {
+            emailErrors.push(mailErr.message);
+          }
+        }
+      }
     }
 
     if (sentCount === 0) {
@@ -1299,6 +1328,9 @@ export function handleFamilyRoutes({ method, pathname, searchParams, body, user,
     store.persist();
     return {
       sentCount,
+      emailSentCount,
+      emailConfigured: mailCfg.isConfigured,
+      emailErrors,
       family: enrichFamily(family, state, user.id, searchParams.get('month') || currentYearMonth()),
     };
   }

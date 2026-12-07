@@ -18,6 +18,7 @@ function initialDatabaseState() {
     familyCharges: [],
     feedPosts: [],
     notifications: [],
+    mailSettings: {},
   };
 }
 

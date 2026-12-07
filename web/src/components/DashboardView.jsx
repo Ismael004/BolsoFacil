@@ -25,6 +25,11 @@ import {
   shiftYearMonth,
 } from '../utils/api.js';
 import { CategoryIconBadge, DonutChartSvg, MonthlyBarChartSvg } from './Charts.jsx';
+import {
+  BfAccountVaultIcon,
+  BfFamilyGroupIcon,
+  BfFeedIcon,
+} from './BrandIcons.jsx';
 
 export default function DashboardView({
   dashboard,
@@ -230,7 +235,7 @@ export default function DashboardView({
           onClick={() => onNavigateTab('family')}
         >
           <span className="quick-action-circle">
-            <Users size={20} />
+            <BfFamilyGroupIcon size={26} />
           </span>
           <span className="quick-action-label">Família / Casa</span>
         </button>
@@ -241,7 +246,7 @@ export default function DashboardView({
           onClick={() => onNavigateTab('feed')}
         >
           <span className="quick-action-circle">
-            <Sparkles size={20} />
+            <BfFeedIcon size={26} />
           </span>
           <span className="quick-action-label">Feed Social</span>
         </button>
@@ -252,7 +257,7 @@ export default function DashboardView({
           onClick={() => onNavigateTab('account')}
         >
           <span className="quick-action-circle">
-            <PiggyBank size={20} />
+            <BfAccountVaultIcon size={26} />
           </span>
           <span className="quick-action-label">Cofrinhos</span>
         </button>

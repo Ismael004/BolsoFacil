@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
-  Home,
   Plus,
-  Receipt,
-  Sparkles,
-  User,
-  Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import AccountView from './components/AccountView.jsx';
 import AuthView from './components/AuthView.jsx';
+import {
+  BfAccountVaultIcon,
+  BfExtratoIcon,
+  BfFamilyGroupIcon,
+  BfFeedIcon,
+  BfHomeIcon,
+  BfLogoIcon,
+} from './components/BrandIcons.jsx';
 import { ImageLightbox } from './components/Charts.jsx';
 import DashboardView from './components/DashboardView.jsx';
 import FamilyView from './components/FamilyView.jsx';
@@ -27,11 +29,11 @@ import {
 } from './utils/api.js';
 
 const NAV_TABS = [
-  { id: 'dashboard', label: 'Início', icon: Home },
-  { id: 'transactions', label: 'Extrato', icon: Receipt },
-  { id: 'family', label: 'Família', icon: Users },
-  { id: 'feed', label: 'Feed', icon: Sparkles },
-  { id: 'account', label: 'Conta', icon: User },
+  { id: 'dashboard', label: 'Início', icon: BfHomeIcon },
+  { id: 'transactions', label: 'Extrato', icon: BfExtratoIcon },
+  { id: 'family', label: 'Família', icon: BfFamilyGroupIcon },
+  { id: 'feed', label: 'Feed', icon: BfFeedIcon },
+  { id: 'account', label: 'Conta', icon: BfAccountVaultIcon },
 ];
 
 export default function App() {
@@ -186,9 +188,7 @@ export default function App() {
       <aside className="desktop-sidebar">
         <div>
           <div className="brand-row">
-            <div className="brand-mark">
-              <Wallet size={20} />
-            </div>
+            <BfLogoIcon size={36} />
             <div>
               <div style={{ fontSize: 18, fontWeight: 800 }}>BolsoFácil</div>
               <div style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>
@@ -289,9 +289,7 @@ export default function App() {
       {/* Mobile Top Bar */}
       <header className="mobile-topbar">
         <div className="brand-row">
-          <div className="brand-mark" style={{ width: 34, height: 34 }}>
-            <Wallet size={18} />
-          </div>
+          <BfLogoIcon size={32} />
           <strong style={{ fontSize: 17 }}>BolsoFácil</strong>
         </div>
 
@@ -392,6 +390,7 @@ export default function App() {
             onChangeMonth={setYearMonth}
             onViewReceipt={(item) => setLightboxItem(item)}
             onPersonalDataChanged={bumpRefresh}
+            onNavigateTab={setActiveTab}
             showToast={showToast}
           />
         )}
