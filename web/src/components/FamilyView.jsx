@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
+  Calculator,
   Camera,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   apiFetch,
+  centsToInput,
   currentYearMonth,
   fileToAttachmentDataUrl,
   formatCurrency,
@@ -170,7 +174,7 @@ export default function FamilyView({
   const [selectedFamilyId, setSelectedFamilyId] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Interactive Filters (Tab + click-on-member Story filter!)
+  // Active Tab ('ALL' | 'SETTLEMENTS' | 'MONTHLY_ESSENTIAL' | 'MONTHLY_VARIABLE' | 'FOOD_SPLIT' | 'LONG_TERM')
   const [kindFilter, setKindFilter] = useState('ALL');
   const [memberFilterId, setMemberFilterId] = useState(null);
   const [showGroupMenu, setShowGroupMenu] = useState(false);
@@ -178,7 +182,7 @@ export default function FamilyView({
   // Email server capability check
   const [emailServerReady, setEmailServerReady] = useState(false);
 
-  // Create Family / Join / Invite Modals
+  // Create Family / Join / Invite / PIX Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [famName, setFamName] = useState('');
   const [famDesc, setFamDesc] = useState('');
@@ -194,7 +198,7 @@ export default function FamilyView({
   const [showPixModal, setShowPixModal] = useState(false);
   const [pixDraft, setPixDraft] = useState('');
 
-  // Unified Create Shared Expense Modal
+  // Unified Create Shared Expense Modal + Cart Total Calculator
   const [showBillModal, setShowBillModal] = useState(false);
   const [expenseKind, setExpenseKind] = useState('MONTHLY_ESSENTIAL');
   const [billTitle, setBillTitle] = useState('');
@@ -212,10 +216,16 @@ export default function FamilyView({
   const [memberInstallmentsMap, setMemberInstallmentsMap] = useState({});
   const [billNotes, setBillNotes] = useState('');
 
+  // Facilitadora de Compra (Soma rápida de itens para descobrir o Valor Total da Compra!)
+  const [showCartCalc, setShowCartCalc] = useState(false);
+  const [cartItems, setCartItems] = useState([]); // [{ id, name, cents }]
+  const [cartItemName, setCartItemName] = useState('');
+  const [cartItemPrice, setCartItemPrice] = useState('');
+
   // Custom installment inline editor
   const [customInstPromptShare, setCustomInstPromptShare] = useState(null);
 
-  // Pay Share / Installment Modal
+  // Pay Single Share / Installment Modal
   const [payingShareInfo, setPayingShareInfo] = useState(null);
   const [payMode, setPayMode] = useState('NEXT_INSTALLMENT');
   const [payInstallmentsCount, setPayInstallmentsCount] = useState(1);
@@ -223,6 +233,16 @@ export default function FamilyView({
   const [payNote, setPayNote] = useState('');
   const [payReceiptDataUrl, setPayReceiptDataUrl] = useState('');
   const [recordPersonal, setRecordPersonal] = useState(true);
+
+  // Bulk Settle Modal ("Marcar Tudo Pago")
+  const [bulkSettleModal, setBulkSettleModal] = useState(null);
+  // { scope: 'PAIR' | 'DEBTOR_ALL' | 'FAMILY_ALL', debtorUserId, debtorName, creditorUserId, creditorName, totalCents, immediateCents, itemsCount }
+  const [bulkSettleMode, setBulkSettleMode] = useState('ALL_REMAINING'); // ALL_REMAINING | CURRENT_INSTALLMENT
+  const [bulkPayMethod, setBulkPayMethod] = useState('PIX');
+  const [bulkPayNote, setBulkPayNote] = useState('');
+  const [bulkReceiptDataUrl, setBulkReceiptDataUrl] = useState('');
+  const [bulkRecordPersonal, setBulkRecordPersonal] = useState(true);
+  const [submittingBulkSettle, setSubmittingBulkSettle] = useState(false);
 
   // Smart Charge Modal (In-App + Email + PIX + WhatsApp)
   const [chargeModal, setChargeModal] = useState(null);
@@ -263,6 +283,17 @@ export default function FamilyView({
   }, [yearMonth]);
 
   const activeFamily = families.find((f) => f.id === selectedFamilyId) || families[0] || null;
+  const debtOverview = activeFamily?.debtOverview || {
+    allTimeTotalPurchasesCents: 0,
+    allTimeConfirmedCents: 0,
+    allTimeWaitingCents: 0,
+    allTimePendingCents: 0,
+    monthTotalPurchasesCents: 0,
+    totalBillsCount: 0,
+    openPairsCount: 0,
+    waitingSharesCount: 0,
+    perMemberLedgers: [],
+  };
 
   function syncUpdatedFamilyInState(updatedFamily) {
     if (!updatedFamily) return;
@@ -356,7 +387,7 @@ export default function FamilyView({
     }
   }
 
-  function openExpenseModal(kind = 'MONTHLY_ESSENTIAL') {
+  function openExpenseModal(kind = 'MONTHLY_ESSENTIAL', openWithCalculator = false) {
     if (!activeFamily) return;
     setExpenseKind(kind);
     setBillTitle('');
@@ -391,16 +422,51 @@ export default function FamilyView({
 
     setSingleUserId(String(user.id));
     setPaidByUserId(String(user.id));
-    setMarkPayerSharePaid(kind === 'FOOD_SPLIT');
+    setMarkPayerSharePaid(kind === 'FOOD_SPLIT' || kind === 'LONG_TERM');
     setBillNotes('');
+    setShowCartCalc(openWithCalculator);
+    setCartItems([]);
+    setCartItemName('');
+    setCartItemPrice('');
     setShowBillModal(true);
+  }
+
+  function handleAddCartItem() {
+    const cents = parseCurrencyInputToCents(cartItemPrice);
+    if (!cents || cents <= 0) {
+      showToast('Digite o valor do item para somar na compra.');
+      return;
+    }
+    const nextList = [
+      ...cartItems,
+      {
+        id: Date.now() + Math.random(),
+        name: cartItemName.trim() || `Item ${cartItems.length + 1}`,
+        cents,
+      },
+    ];
+    setCartItems(nextList);
+    setCartItemName('');
+    setCartItemPrice('');
+    const totalSum = nextList.reduce((acc, it) => acc + it.cents, 0);
+    setBillAmount(centsToInput(totalSum));
+    if (!billTitle.trim() && nextList.length === 1 && cartItemName.trim()) {
+      setBillTitle(cartItemName.trim());
+    }
+  }
+
+  function handleRemoveCartItem(itemId) {
+    const nextList = cartItems.filter((it) => it.id !== itemId);
+    setCartItems(nextList);
+    const totalSum = nextList.reduce((acc, it) => acc + it.cents, 0);
+    setBillAmount(totalSum > 0 ? centsToInput(totalSum) : '');
   }
 
   function switchModalKind(newKind) {
     setExpenseKind(newKind);
     setBillTitle('');
     setSplitMode('EQUAL');
-    setMarkPayerSharePaid(newKind === 'FOOD_SPLIT');
+    setMarkPayerSharePaid(newKind === 'FOOD_SPLIT' || newKind === 'LONG_TERM');
     const defaultInst = newKind === 'LONG_TERM' ? 4 : 1;
     setSuggestedInstallments(defaultInst);
     if (activeFamily) {
@@ -520,6 +586,11 @@ export default function FamilyView({
       return;
     }
 
+    const notesWithCart =
+      cartItems.length > 1 && !billNotes.trim()
+        ? `Itens: ${cartItems.map((i) => `${i.name} (${formatCurrency(i.cents)})`).join(' + ')}`
+        : billNotes;
+
     try {
       const res = await apiFetch(`/api/families/${activeFamily.id}/bills?month=${yearMonth}`, {
         method: 'POST',
@@ -540,13 +611,13 @@ export default function FamilyView({
           suggestedInstallments: expenseKind === 'LONG_TERM' ? suggestedInstallments : 1,
           memberInstallments: expenseKind === 'LONG_TERM' ? memberInstallmentsMap : undefined,
           customShares,
-          notes: billNotes,
+          notes: notesWithCart,
         },
       });
       setShowBillModal(false);
       syncUpdatedFamilyInState(res.family);
       if (onPersonalDataChanged) onPersonalDataChanged();
-      showToast('Publicado no mural da família!');
+      showToast('Compra publicada no mural da família!');
     } catch (err) {
       showToast(err.message);
     }
@@ -597,7 +668,11 @@ export default function FamilyView({
 
   function openPayModal(bill, share) {
     setPayingShareInfo({ bill, share });
-    setPayMode(share.installmentsTotal > 1 && share.remainingInstallments > 1 ? 'NEXT_INSTALLMENT' : 'FULL_REMAINING');
+    setPayMode(
+      share.installmentsTotal > 1 && share.remainingInstallments > 1
+        ? 'NEXT_INSTALLMENT'
+        : 'FULL_REMAINING'
+    );
     setPayInstallmentsCount(1);
     setPayMethod('PIX');
     setPayNote('');
@@ -648,6 +723,126 @@ export default function FamilyView({
     }
   }
 
+  // Bulk Settle ("Marcar Tudo Pago") Handlers
+  function openBulkSettlePair(ledger, pair) {
+    setBulkSettleModal({
+      scope: 'PAIR',
+      debtorUserId: ledger.userId,
+      debtorName: ledger.user.name,
+      creditorUserId: pair.creditorUserId,
+      creditorName: pair.creditor.name,
+      totalCents: pair.totalOwedCents + pair.waitingConfirmCents,
+      immediateCents: pair.immediateOwedCents + pair.waitingConfirmCents,
+      itemsCount: pair.items.length,
+    });
+    setBulkSettleMode('ALL_REMAINING');
+    setBulkPayMethod('PIX');
+    setBulkPayNote('');
+    setBulkReceiptDataUrl('');
+    setBulkRecordPersonal(ledger.userId === user.id);
+  }
+
+  function openBulkSettleDebtorAll(ledger) {
+    const total = ledger.totalOwingCents + ledger.totalWaitingConfirmCents + (ledger.ownUnmarkedShareCents || 0);
+    const imm = ledger.totalImmediateOwingCents + ledger.totalWaitingConfirmCents + (ledger.ownUnmarkedShareCents || 0);
+    const count = ledger.owesTo.reduce((acc, p) => acc + p.items.length, 0) + (ledger.ownUnmarkedShareCents > 0 ? 1 : 0);
+    setBulkSettleModal({
+      scope: 'DEBTOR_ALL',
+      debtorUserId: ledger.userId,
+      debtorName: ledger.user.name,
+      creditorUserId: null,
+      creditorName: 'Todos do grupo',
+      totalCents: total,
+      immediateCents: imm,
+      itemsCount: count,
+    });
+    setBulkSettleMode('ALL_REMAINING');
+    setBulkPayMethod('PIX');
+    setBulkPayNote('');
+    setBulkReceiptDataUrl('');
+    setBulkRecordPersonal(ledger.userId === user.id);
+  }
+
+  function openBulkSettleEntireFamily() {
+    if (!activeFamily) return;
+    setBulkSettleModal({
+      scope: 'FAMILY_ALL',
+      debtorUserId: null,
+      debtorName: 'Todos os integrantes',
+      creditorUserId: null,
+      creditorName: activeFamily.name,
+      totalCents: debtOverview.allTimePendingCents + debtOverview.allTimeWaitingCents,
+      immediateCents: debtOverview.allTimePendingCents + debtOverview.allTimeWaitingCents,
+      itemsCount: debtOverview.totalBillsCount,
+    });
+    setBulkSettleMode('ALL_REMAINING');
+    setBulkPayMethod('PIX');
+    setBulkPayNote('');
+    setBulkReceiptDataUrl('');
+    setBulkRecordPersonal(false);
+  }
+
+  async function handleConfirmAllWaitingNow() {
+    if (!activeFamily) return;
+    try {
+      const res = await apiFetch(
+        `/api/families/${activeFamily.id}/settle?month=${yearMonth}`,
+        {
+          method: 'POST',
+          body: { scope: 'CONFIRM_ALL_WAITING' },
+        }
+      );
+      syncUpdatedFamilyInState(res.family);
+      if (onPersonalDataChanged) onPersonalDataChanged();
+      showToast(`${res.affectedSharesCount} pagamento(s) confirmado(s) de uma vez!`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function handleBulkSettleSubmit(e) {
+    e.preventDefault();
+    if (!bulkSettleModal || !activeFamily) return;
+    setSubmittingBulkSettle(true);
+    try {
+      const res = await apiFetch(
+        `/api/families/${activeFamily.id}/settle?month=${yearMonth}`,
+        {
+          method: 'POST',
+          body: {
+            scope: bulkSettleModal.scope,
+            debtorUserId: bulkSettleModal.debtorUserId,
+            creditorUserId: bulkSettleModal.creditorUserId,
+            settleMode: bulkSettleMode,
+            paymentMethod: bulkPayMethod,
+            note: bulkPayNote,
+            receiptDataUrl: bulkReceiptDataUrl || undefined,
+            recordPersonalExpense: bulkRecordPersonal,
+          },
+        }
+      );
+      setBulkSettleModal(null);
+      setBulkReceiptDataUrl('');
+      setBulkPayNote('');
+      syncUpdatedFamilyInState(res.family);
+      if (bulkRecordPersonal && onPersonalDataChanged) onPersonalDataChanged();
+
+      const isDirectConfirm =
+        activeFamily.isCurrentUserAuthor ||
+        bulkSettleModal.creditorUserId === user.id ||
+        bulkSettleModal.scope === 'FAMILY_ALL';
+      showToast(
+        isDirectConfirm
+          ? `Tudo marcado como pago (${formatCurrency(res.totalSettledCents)})!`
+          : `Quitação de ${formatCurrency(res.totalSettledCents)} enviada para confirmação!`
+      );
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setSubmittingBulkSettle(false);
+    }
+  }
+
   async function handleAuthorConfirmShare(billId, memberUserId, action) {
     if (!activeFamily) return;
     const authorNote =
@@ -678,7 +873,7 @@ export default function FamilyView({
         { method: 'POST' }
       );
       syncUpdatedFamilyInState(res.family);
-      showToast('Item marcado como 100% quitado!');
+      showToast('Compra inteira marcada como 100% paga!');
     } catch (err) {
       showToast(err.message);
     }
@@ -735,7 +930,43 @@ export default function FamilyView({
     }
   }
 
-  // Charge ("Cobrar") Helpers — supports Notification + Email + PIX + WhatsApp
+  // Charge ("Cobrar") Helpers — including Pairwise Debt Charging!
+  function openChargeModalForPair(ledger, pair) {
+    if (!activeFamily) return;
+    const pix = activeFamily.pixKey || pair.creditor.email || '';
+    const itemSummary =
+      pair.items.length === 1
+        ? pair.items[0].title
+        : `${pair.items.map((i) => i.title).slice(0, 3).join(', ')}${pair.items.length > 3 ? '...' : ''}`;
+    const title = `${itemSummary} (a pagar para ${pair.creditor.name})`;
+    const info = {
+      mode: 'SINGLE',
+      targetUserIds: [ledger.userId],
+      targetName: ledger.user.name,
+      targetEmails: ledger.user.email ? [ledger.user.email] : [],
+      bill: pair.items.length === 1 ? { id: pair.items[0].billId } : null,
+      title,
+      nextInstallmentCents: pair.immediateOwedCents || pair.totalOwedCents,
+      fullRemainingCents: pair.totalOwedCents,
+    };
+    setChargeModal(info);
+    setChargeTone('FRIENDLY');
+    setChargeAmountChoice('FULL');
+    setChargePixKey(pix);
+    setSendAutoEmail(emailServerReady);
+    setChargeMsgEditedManually(false);
+    setChargeCustomMsg(
+      buildChargeText({
+        tone: 'FRIENDLY',
+        memberName: firstNameOf(ledger.user.name),
+        title,
+        amountCents: pair.totalOwedCents,
+        pixKey: pix,
+        familyName: activeFamily.name,
+      })
+    );
+  }
+
   function openChargeModalForShare(bill, share) {
     if (!activeFamily) return;
     const pix = activeFamily.pixKey || '';
@@ -930,7 +1161,7 @@ export default function FamilyView({
   const filteredBills = useMemo(() => {
     if (!activeFamily) return [];
     let list = activeFamily.bills || [];
-    if (kindFilter !== 'ALL') {
+    if (kindFilter !== 'ALL' && kindFilter !== 'SETTLEMENTS') {
       list = list.filter((b) => (b.expenseKind || 'MONTHLY_ESSENTIAL') === kindFilter);
     }
     if (memberFilterId) {
@@ -958,9 +1189,8 @@ export default function FamilyView({
     return Math.min(share.remainingCents, share.nextInstallmentCents * count);
   }, [payingShareInfo, payMode, payInstallmentsCount]);
 
-  // Direct Gmail Web & Mailto URLs for Charge Modal
   const emailComposeLinks = useMemo(() => {
-    if (!chargeModal || !activeFamily) return { gmailUrl: '', mailtoUrl: '' };
+    if (!chargeModal || !activeFamily) return { gmailUrl: '', mailtoUrl: '', toList: '' };
     const toList = (chargeModal.targetEmails || []).join(',');
     const amt =
       chargeAmountChoice === 'FULL'
@@ -1069,7 +1299,7 @@ export default function FamilyView({
           <div>
             <h2 style={{ fontSize: 20, fontWeight: 800 }}>Seu espaço de Família & Casa</h2>
             <p style={{ fontSize: 14, color: 'var(--muted)', maxWidth: 440, margin: '6px auto 0' }}>
-              Crie seu grupo para dividir as contas do mês, a pizza de sexta ou compras parceladas sem dor de cabeça.
+              Crie seu grupo para dividir as contas do mês, a pizza de sexta ou compras parceladas e ver exatamente quem deve quanto para quem.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
@@ -1133,7 +1363,7 @@ export default function FamilyView({
                   </button>
                 </div>
 
-                {/* Discreet Group '...' Menu (Facebook style!) */}
+                {/* Discreet Group '...' Menu */}
                 <div style={{ position: 'relative' }}>
                   <button
                     type="button"
@@ -1176,6 +1406,18 @@ export default function FamilyView({
                       >
                         <BfPixDiamondIcon size={15} /> {activeFamily.pixKey ? 'Trocar chave PIX' : 'Cadastrar chave PIX'}
                       </button>
+                      {activeFamily.isCurrentUserAuthor && debtOverview.allTimePendingCents + debtOverview.allTimeWaitingCents > 0 && (
+                        <button
+                          type="button"
+                          className="fb-dropdown-item"
+                          onClick={() => {
+                            setShowGroupMenu(false);
+                            openBulkSettleEntireFamily();
+                          }}
+                        >
+                          <CheckCheck size={15} color="var(--primary)" /> Marcar tudo do grupo pago
+                        </button>
+                      )}
                       {activeFamily.isCurrentUserAuthor ? (
                         <button
                           type="button"
@@ -1212,7 +1454,7 @@ export default function FamilyView({
 
             <div className="fb-cover-body">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                {/* Avatar Stack + Quick Numbers */}
+                {/* Avatar Stack + Quick Purchase Totals */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div className="fb-avatar-stack">
                     {activeFamily.members.slice(0, 6).map((m) => (
@@ -1227,16 +1469,18 @@ export default function FamilyView({
                     ))}
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 600 }}>
-                    <strong style={{ color: 'var(--text)' }}>{activeFamily.members.length} pessoas</strong>
+                    <strong style={{ color: 'var(--text)' }}>
+                      Total em compras: {formatCurrency(debtOverview.allTimeTotalPurchasesCents, { hide })}
+                    </strong>
                     {' '}• Pago{' '}
                     <strong style={{ color: 'var(--primary)' }}>
-                      {formatCurrency(activeFamily.stats.confirmedMonthCents, { hide })}
+                      {formatCurrency(debtOverview.allTimeConfirmedCents, { hide })}
                     </strong>
-                    {activeFamily.stats.pendingMonthCents > 0 && (
+                    {debtOverview.allTimePendingCents > 0 && (
                       <>
                         {' '}• Falta{' '}
                         <strong style={{ color: 'var(--danger)' }}>
-                          {formatCurrency(activeFamily.stats.pendingMonthCents, { hide })}
+                          {formatCurrency(debtOverview.allTimePendingCents, { hide })}
                         </strong>
                       </>
                     )}
@@ -1302,6 +1546,18 @@ export default function FamilyView({
                   onClick={() => setKindFilter('ALL')}
                 >
                   Mural ({activeFamily.bills.length})
+                </button>
+                <button
+                  type="button"
+                  className={`fb-tab-btn ${kindFilter === 'SETTLEMENTS' ? 'active' : ''}`}
+                  onClick={() => setKindFilter('SETTLEMENTS')}
+                >
+                  <span>Quem Deve a Quem & Totais</span>
+                  {debtOverview.openPairsCount > 0 && (
+                    <span className="badge badge-danger" style={{ padding: '1px 7px' }}>
+                      {debtOverview.openPairsCount}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1392,13 +1648,21 @@ export default function FamilyView({
                           <Copy size={13} /> Copiar PIX
                         </button>
                       )}
-                      {targetBill && myShare && myShare.remainingCents > 0 && (
+                      {targetBill && myShare && myShare.remainingCents > 0 ? (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           onClick={() => openPayModal(targetBill, myShare)}
                         >
                           Já paguei
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setKindFilter('SETTLEMENTS')}
+                        >
+                          Ver e quitar tudo
                         </button>
                       )}
                       <button
@@ -1415,9 +1679,8 @@ export default function FamilyView({
             </div>
           )}
 
-          {/* 2. STORIES-STYLE INTERACTIVE MEMBER CARDS (Click to filter by member or 1-tap Charge!) */}
+          {/* 2. STORIES-STYLE INTERACTIVE MEMBER CARDS */}
           <div className="fb-stories-strip">
-            {/* First Story Card: Invite */}
             <div
               className="fb-story-card"
               onClick={() => setShowInviteModal(true)}
@@ -1443,20 +1706,24 @@ export default function FamilyView({
               </div>
             </div>
 
-            {(activeFamily.memberBalances || []).map((mb) => {
-              const isMe = mb.userId === user.id;
-              const isFiltered = memberFilterId === mb.userId;
+            {(debtOverview.perMemberLedgers || []).map((ledger) => {
+              const isMe = ledger.userId === user.id;
+              const isFiltered = memberFilterId === ledger.userId;
               const ringState =
-                mb.openCents > 0 ? 'owe' : mb.waitingCents > 0 ? 'wait' : 'ok';
+                ledger.totalOwingCents > 0
+                  ? 'owe'
+                  : ledger.totalWaitingConfirmCents > 0
+                    ? 'wait'
+                    : 'ok';
 
               return (
                 <div
-                  key={mb.userId}
+                  key={ledger.userId}
                   className={`fb-story-card ${isFiltered ? 'selected' : ''}`}
                   onClick={() =>
-                    setMemberFilterId((prev) => (prev === mb.userId ? null : mb.userId))
+                    setMemberFilterId((prev) => (prev === ledger.userId ? null : ledger.userId))
                   }
-                  title={`Clique para filtrar as contas de ${mb.user.name}`}
+                  title={`Clique para filtrar divisões de ${ledger.user.name}`}
                 >
                   <div className={`fb-story-ring ${ringState}`}>
                     <div
@@ -1465,41 +1732,47 @@ export default function FamilyView({
                         width: 44,
                         height: 44,
                         fontSize: 16,
-                        background: mb.user.avatarColor,
+                        background: ledger.user.avatarColor,
                         border: '2px solid var(--surface)',
                       }}
                     >
-                      {mb.user.name.slice(0, 1).toUpperCase()}
+                      {ledger.user.name.slice(0, 1).toUpperCase()}
                     </div>
                   </div>
 
                   <div style={{ fontSize: 13, fontWeight: 800, lineHeight: 1.2 }}>
-                    {firstNameOf(mb.user.name)} {isMe ? '(Você)' : ''}
+                    {firstNameOf(ledger.user.name)} {isMe ? '(Você)' : ''}
                   </div>
 
                   <div style={{ fontSize: 11.5, fontWeight: 700 }}>
-                    {mb.openCents > 0 ? (
+                    {ledger.totalOwingCents > 0 ? (
                       <span style={{ color: 'var(--danger)' }}>
-                        Falta {formatCurrency(mb.openCents, { hide })}
+                        Deve {formatCurrency(ledger.totalOwingCents, { hide })}
                       </span>
-                    ) : mb.waitingCents > 0 ? (
+                    ) : ledger.totalWaitingConfirmCents > 0 ? (
                       <span style={{ color: 'var(--warning)' }}>Confirmar</span>
                     ) : (
                       <span style={{ color: 'var(--primary)' }}>Em dia ✓</span>
                     )}
                   </div>
 
-                  {!isMe && mb.openCents > 0 && (
+                  {ledger.totalToReceiveCents > 0 && (
+                    <div style={{ fontSize: 10.5, color: 'var(--primary)', fontWeight: 700 }}>
+                      Recebe {formatCurrency(ledger.totalToReceiveCents, { hide })}
+                    </div>
+                  )}
+
+                  {ledger.totalOwingCents > 0 && (
                     <button
                       type="button"
                       className="btn btn-soft btn-sm"
                       style={{ padding: '4px 10px', fontSize: 11, width: '100%', marginTop: 2 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        openChargeModalForMemberBalance(mb);
+                        setKindFilter('SETTLEMENTS');
                       }}
                     >
-                      Cobrar
+                      {isMe ? 'Quitar tudo' : 'Ver p/ quem'}
                     </button>
                   )}
                 </div>
@@ -1507,488 +1780,1034 @@ export default function FamilyView({
             })}
           </div>
 
-          {/* Active Member Filter Indicator */}
-          {selectedMemberFilterObj && (
-            <div
-              className="card-soft"
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '9px 14px',
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 700 }}>
-                Mostrando apenas divisões com <strong>{selectedMemberFilterObj.user.name}</strong>
-              </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setMemberFilterId(null)}
-              >
-                Mostrar todos
-              </button>
-            </div>
-          )}
-
-          {/* 3. FACEBOOK-STYLE QUICK COMPOSER BAR */}
-          <div className="fb-composer-card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-              <div
-                className="avatar"
-                style={{ width: 40, height: 40, background: user.avatarColor }}
-              >
-                {user.name.slice(0, 1).toUpperCase()}
-              </div>
-              <button
-                type="button"
-                className="fb-composer-trigger"
-                onClick={() => openExpenseModal('FOOD_SPLIT')}
-              >
-                O que vocês vão dividir hoje, {firstNameOf(user.name)}? (ex: Pizza, Luz, Micro-ondas...)
-              </button>
-            </div>
-
-            <div className="fb-composer-actions">
-              <button
-                type="button"
-                className="fb-composer-action-btn"
-                onClick={() => openExpenseModal('MONTHLY_ESSENTIAL')}
-              >
-                <BfFixedHouseIcon size={24} />
-                <span>Conta Fixa</span>
-              </button>
-
-              <button
-                type="button"
-                className="fb-composer-action-btn"
-                onClick={() => openExpenseModal('MONTHLY_VARIABLE')}
-              >
-                <BfVariableBasketIcon size={24} />
-                <span>Variável</span>
-              </button>
-
-              <button
-                type="button"
-                className="fb-composer-action-btn"
-                onClick={() => openExpenseModal('FOOD_SPLIT')}
-              >
-                <BfNightFoodIcon size={24} />
-                <span>Comida à Noite</span>
-              </button>
-
-              <button
-                type="button"
-                className="fb-composer-action-btn"
-                onClick={() => openExpenseModal('LONG_TERM')}
-              >
-                <BfInstallmentBoxIcon size={24} />
-                <span>Parcelado</span>
-              </button>
-
-              <button
-                type="button"
-                className="fb-composer-action-btn"
-                onClick={openChargeAllPendingModal}
-              >
-                <BfChargeMailBellIcon size={24} />
-                <span>
-                  Cobrar {otherPendingMembersCount > 0 ? `(${otherPendingMembersCount})` : ''}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* 4. MURAL OF SHARED EXPENSES & PURCHASES */}
-          {filteredBills.length === 0 ? (
-            <div className="card" style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
-              <p style={{ fontSize: 14, marginBottom: 14 }}>
-                Nenhuma divisão publicada aqui ainda. Use a barra acima para lançar uma conta do mês, o lanche da noite ou uma compra parcelada!
-              </p>
-            </div>
-          ) : (
-            filteredBills.map((bill) => {
-              const kindInfo =
-                EXPENSE_KIND_META[bill.expenseKind] || EXPENSE_KIND_META.MONTHLY_ESSENTIAL;
-              const KindIcon = kindInfo.Icon;
-              const isLongTerm = bill.expenseKind === 'LONG_TERM';
-              const paidPct =
-                bill.totalAmountCents > 0
-                  ? Math.min(100, Math.round((bill.confirmedCents / bill.totalAmountCents) * 100))
-                  : 0;
-              const canManageBill = Boolean(bill.canCurrentUserManage || activeFamily.isCurrentUserAuthor);
-
-              return (
-                <div key={bill.id} className="fb-post-card">
-                  {/* Post Top Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <KindIcon size={40} />
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <h3 style={{ fontSize: 17, fontWeight: 800 }}>{bill.title}</h3>
-                          <span className={`badge ${kindInfo.badgeClass}`}>{kindInfo.shortLabel}</span>
-                          {bill.allConfirmed && (
-                            <span className="badge badge-success">
-                              <CheckCircle2 size={12} /> Tudo pago
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
-                          Pago por <strong>{bill.paidBy?.name || bill.createdBy?.name}</strong>
-                          {' '}• {bill.shares.length} na divisão
-                          {bill.createdAt ? ` • ${formatRelativeTime(bill.createdAt)}` : ''}
-                          {bill.deliveryFeeCents > 0 && ` • Entrega ${formatCurrency(bill.deliveryFeeCents, { hide })}`}
-                          {bill.notes && ` • "${bill.notes}"`}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>TOTAL</div>
-                        <div style={{ fontSize: 19, fontWeight: 800 }}>
-                          {formatCurrency(bill.totalAmountCents, { hide })}
-                        </div>
-                      </div>
-
-                      {canManageBill && !bill.allConfirmed && (
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-sm"
-                          onClick={() => handleConfirmEntireBill(bill.id)}
-                          title="Confirmar pagamento de todos"
-                        >
-                          <Check size={14} /> Quitar tudo
-                        </button>
-                      )}
-
-                      {canManageBill && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          onClick={() => handleDeleteBill(bill)}
-                          title="Apagar do mural"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Clean Progress Bar */}
+          {/* =================================================================
+              VIEW A: "QUEM DEVE A QUEM & TOTAIS DE COMPRA" (SETTLEMENTS TAB)
+              ================================================================= */}
+          {kindFilter === 'SETTLEMENTS' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Grand Purchase Totals & Bulk Settle Controls */}
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 5 }}>
-                      <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
-                        Arrecadado:{' '}
-                        <strong style={{ color: 'var(--primary)' }}>
-                          {formatCurrency(bill.confirmedCents, { hide })}
-                        </strong>{' '}
-                        ({bill.paidSharesCount} de {bill.shares.length} quitaram)
-                      </span>
-                      {bill.pendingCents > 0 && (
-                        <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
-                          Falta <strong>{formatCurrency(bill.pendingCents, { hide })}</strong>
-                        </span>
+                    <h2 style={{ fontSize: 19, fontWeight: 800 }}>
+                      Totais de Compras & Quem Deve para Quem
+                    </h2>
+                    <p style={{ fontSize: 13, color: 'var(--muted)' }}>
+                      Veja exatamente quanto cada pessoa deve para cada integrante no total, o valor total das compras e marque tudo como pago em 1 clique.
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => openExpenseModal('FOOD_SPLIT', true)}
+                    >
+                      <Calculator size={15} /> Somar Nova Compra
+                    </button>
+
+                    {debtOverview.waitingSharesCount > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        onClick={handleConfirmAllWaitingNow}
+                      >
+                        <Check size={15} /> Confirmar enviados ({debtOverview.waitingSharesCount})
+                      </button>
+                    )}
+
+                    {activeFamily.isCurrentUserAuthor &&
+                      debtOverview.allTimePendingCents + debtOverview.allTimeWaitingCents > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={openBulkSettleEntireFamily}
+                        >
+                          <CheckCheck size={15} /> Marcar Tudo do Grupo Pago
+                        </button>
                       )}
+                  </div>
+                </div>
+
+                {/* 4 Grand Total Stat Cards */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
+                  <div className="card-soft">
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 700 }}>
+                      Valor Total de Compras (Geral)
                     </div>
-                    <div className="progress-track">
-                      <div
-                        className="progress-fill"
-                        style={{
-                          width: `${paidPct}%`,
-                          background: bill.allConfirmed
-                            ? 'var(--primary)'
-                            : 'linear-gradient(90deg, #11c76f, #0ea5e9)',
-                        }}
-                      />
+                    <div style={{ fontSize: 20, fontWeight: 800, marginTop: 3 }}>
+                      {formatCurrency(debtOverview.allTimeTotalPurchasesCents, { hide })}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      Neste mês: <strong>{formatCurrency(debtOverview.monthTotalPurchasesCents, { hide })}</strong>
                     </div>
                   </div>
 
-                  {/* Interactive Participant Tiles */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {bill.shares.map((share) => {
-                      const isMe = share.userId === user.id;
-                      const isPaid = share.status === 'CONFIRMED';
-                      const canEditInstallments =
-                        isLongTerm && !isPaid && (isMe || canManageBill);
-                      const canExcludeMember = canManageBill && bill.shares.length > 1;
-                      const isPromptingCustomInst =
-                        customInstPromptShare?.billId === bill.id &&
-                        customInstPromptShare?.userId === share.userId;
+                  <div className="card-soft">
+                    <div style={{ fontSize: 11.5, color: 'var(--primary)', fontWeight: 700 }}>
+                      Total Já Pago / Quitado
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--primary)', marginTop: 3 }}>
+                      {formatCurrency(debtOverview.allTimeConfirmedCents, { hide })}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      {debtOverview.totalBillsCount} compra(s) registrada(s)
+                    </div>
+                  </div>
 
-                      return (
-                        <div
-                          key={share.userId}
-                          className={`fb-member-tile ${isPaid ? 'paid' : ''}`}
+                  <div className="card-soft">
+                    <div style={{ fontSize: 11.5, color: 'var(--warning)', fontWeight: 700 }}>
+                      Aguardando Confirmação
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--warning)', marginTop: 3 }}>
+                      {formatCurrency(debtOverview.allTimeWaitingCents, { hide })}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      {debtOverview.waitingSharesCount} pagamento(s) enviado(s)
+                    </div>
+                  </div>
+
+                  <div className="card-soft">
+                    <div style={{ fontSize: 11.5, color: 'var(--danger)', fontWeight: 700 }}>
+                      Falta Acertar no Grupo
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--danger)', marginTop: 3 }}>
+                      {formatCurrency(debtOverview.allTimePendingCents, { hide })}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      {debtOverview.openPairsCount} acerto(s) entre pessoas
+                    </div>
+                  </div>
+                </div>
+
+                {/* Who Paid Purchases at the Register ("Facilitar a próxima compra") */}
+                <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text)' }}>
+                    Quanto cada pessoa já pagou no caixa em compras do grupo (ajuda a decidir quem passa a próxima compra):
+                  </div>
+                  <div className="chips-row">
+                    {(debtOverview.perMemberLedgers || []).map((l) => (
+                      <span
+                        key={l.userId}
+                        className="chip"
+                        style={{ background: 'var(--surface)', color: 'var(--text)' }}
+                      >
+                        <span
+                          className="avatar"
+                          style={{ width: 20, height: 20, fontSize: 10, background: l.user.avatarColor }}
                         >
+                          {l.user.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span>
+                          <strong>{firstNameOf(l.user.name)}</strong> pagou{' '}
+                          <strong style={{ color: 'var(--primary)' }}>
+                            {formatCurrency(l.totalFrontedPurchasesCents, { hide })}
+                          </strong>
+                          {' '}em compras (consumiu {formatCurrency(l.totalConsumedCents, { hide })})
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Per-Person Detailed Pairwise Debt Cards ("Pessoa 1 deve X p/ Pessoa 2 e Y p/ Pessoa 3...") */}
+              {(debtOverview.perMemberLedgers || [])
+                .filter((l) => !memberFilterId || l.userId === memberFilterId)
+                .map((ledger) => {
+                  const isMe = ledger.userId === user.id;
+                  const canSettleAllForThisPerson =
+                    (ledger.totalOwingCents > 0 || ledger.ownUnmarkedShareCents > 0) &&
+                    (isMe || activeFamily.isCurrentUserAuthor);
+
+                  return (
+                    <div key={ledger.userId} className="bf-ledger-person-card">
+                      {/* Person Header */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                           <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: 10,
-                              flexWrap: 'wrap',
-                            }}
+                            className="avatar"
+                            style={{ width: 42, height: 42, fontSize: 16, background: ledger.user.avatarColor }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                              <div
-                                className="avatar"
-                                style={{
-                                  width: 34,
-                                  height: 34,
-                                  fontSize: 13,
-                                  background: share.user.avatarColor,
-                                }}
-                              >
-                                {share.user.name.slice(0, 1).toUpperCase()}
-                              </div>
-                              <div>
-                                <div style={{ fontSize: 13.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <span>{share.user.name} {isMe && '(Você)'}</span>
-                                  {share.portions > 1 && (
-                                    <span className="badge badge-warning">{share.portions}x cotas</span>
-                                  )}
-                                  {isLongTerm && (
-                                    <span className="badge badge-essential">
-                                      {share.installmentsTotal === 1
-                                        ? 'À vista'
-                                        : `${share.paidInstallments}/${share.installmentsTotal}x`}
-                                    </span>
-                                  )}
-                                  {share.lastChargedAt && share.remainingCents > 0 && (
-                                    <span
-                                      className="badge"
-                                      style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}
-                                    >
-                                      Lembrado {formatRelativeTime(share.lastChargedAt)}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 1 }}>
-                                  <span>
-                                    Parte: <strong style={{ color: 'var(--text)' }}>{formatCurrency(share.amountCents, { hide })}</strong>
-                                  </span>
-                                  {isLongTerm && share.installmentsTotal > 1 && (
-                                    <span>
-                                      ({share.installmentsTotal}x de {formatCurrency(share.installmentValueCents, { hide })})
-                                    </span>
-                                  )}
-                                  {share.paidAmountCents > 0 && !isPaid && (
-                                    <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
-                                      • Pagou {formatCurrency(share.paidAmountCents, { hide })} (falta {formatCurrency(share.remainingCents, { hide })})
-                                    </span>
-                                  )}
-                                  {share.memberNote && <span>• "{share.memberNote}"</span>}
-                                  {share.authorNote && (
-                                    <span style={{ color: 'var(--danger)' }}>• {share.authorNote}</span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* 1-Tap Action Buttons */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              {share.receiptUrl && (
-                                <button
-                                  type="button"
-                                  className="btn btn-outline btn-sm"
-                                  onClick={() =>
-                                    onViewReceipt({
-                                      receiptUrl: share.receiptUrl,
-                                      title: `${bill.title} — ${share.user.name}`,
-                                      brDate: formatYearMonthLabel(bill.competenceMonth || yearMonth),
-                                    })
-                                  }
-                                >
-                                  <Receipt size={13} /> Recibo
-                                </button>
-                              )}
-
-                              {isPaid && (
-                                <span className="badge badge-success" style={{ padding: '6px 11px' }}>
-                                  <CheckCircle2 size={13} /> Pago ✓
+                            {ledger.user.name.slice(0, 1).toUpperCase()}
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 16.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                              <span>
+                                {ledger.user.name} {isMe && '(Você)'}
+                              </span>
+                              {ledger.totalOwingCents > 0 ? (
+                                <span className="badge badge-danger" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  Deve no total: {formatCurrency(ledger.totalOwingCents, { hide })}
+                                </span>
+                              ) : (
+                                <span className="badge badge-success" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  <CheckCircle2 size={12} /> Não deve nada a ninguém
                                 </span>
                               )}
 
-                              {share.status === 'WAITING_AUTHOR' && (
-                                <>
-                                  <span className="badge badge-warning" style={{ padding: '6px 10px' }}>
-                                    <Clock size={13} /> Confirmar {formatCurrency(share.pendingAmountCents, { hide })}
-                                  </span>
-                                  {canManageBill && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        className="btn btn-primary btn-sm"
-                                        onClick={() =>
-                                          handleAuthorConfirmShare(bill.id, share.userId, 'CONFIRM')
-                                        }
-                                      >
-                                        <Check size={14} /> Confirmar
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-danger-outline btn-sm"
-                                        onClick={() =>
-                                          handleAuthorConfirmShare(bill.id, share.userId, 'REJECT')
-                                        }
-                                      >
-                                        <RotateCcw size={13} /> Revisar
-                                      </button>
-                                    </>
-                                  )}
-                                </>
+                              {ledger.totalToReceiveCents > 0 && (
+                                <span className="badge badge-essential" style={{ fontSize: 12, padding: '4px 10px' }}>
+                                  Tem a receber: {formatCurrency(ledger.totalToReceiveCents, { hide })}
+                                </span>
                               )}
+                            </div>
 
-                              {share.remainingCents > 0 && (
-                                <>
-                                  {!isMe && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-outline btn-sm"
-                                      onClick={() => openChargeModalForShare(bill, share)}
-                                      title={`Cobrar ${share.user.name} por notificação, e-mail ou WhatsApp`}
-                                    >
-                                      <Mail size={13} /> Cobrar
-                                    </button>
-                                  )}
-
-                                  {isMe || canManageBill ? (
-                                    <button
-                                      type="button"
-                                      className="btn btn-primary btn-sm"
-                                      onClick={() => openPayModal(bill, share)}
-                                    >
-                                      {canManageBill && !isMe
-                                        ? 'Marcar pago'
-                                        : isLongTerm && share.installmentsTotal > 1
-                                          ? `Pagar ${formatCurrency(share.nextInstallmentCents, { hide })}`
-                                          : 'Já paguei'}
-                                    </button>
-                                  ) : (
-                                    <span className="badge badge-danger" style={{ padding: '5px 10px' }}>
-                                      Falta pagar
-                                    </span>
-                                  )}
-                                </>
-                              )}
-
-                              {canExcludeMember && (
-                                <button
-                                  type="button"
-                                  className="icon-btn"
-                                  style={{ width: 30, height: 30, color: 'var(--muted)' }}
-                                  onClick={() => handleExcludeMemberFromBill(bill, share)}
-                                  title={`Tirar ${share.user.name} desta divisão`}
-                                >
-                                  <UserMinus size={14} />
-                                </button>
+                            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                              Já quitou {formatCurrency(ledger.totalAlreadyPaidCents, { hide })} de {formatCurrency(ledger.totalConsumedCents, { hide })} em partes suas
+                              {ledger.ownUnmarkedShareCents > 0 && (
+                                <span>
+                                  {' '}• Cota própria em conta fixa a dar baixa: <strong>{formatCurrency(ledger.ownUnmarkedShareCents, { hide })}</strong>
+                                </span>
                               )}
                             </div>
                           </div>
+                        </div>
 
-                          {/* Per-Member Free Installment Picker on Long-Term Purchases */}
-                          {canEditInstallments && (
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                paddingTop: 6,
-                                borderTop: '1px dashed var(--border)',
-                              }}
-                            >
-                              <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>
-                                {isMe ? 'Em quantas vezes você quer pagar?' : `Parcelas de ${firstNameOf(share.user.name)}:`}
-                              </span>
+                        {canSettleAllForThisPerson && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => openBulkSettleDebtorAll(ledger)}
+                          >
+                            <CheckCheck size={15} />
+                            {isMe
+                              ? 'Marcar tudo que devo como pago'
+                              : `Marcar tudo de ${firstNameOf(ledger.user.name)} pago`}
+                          </button>
+                        )}
+                      </div>
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                                {[1, 2, 3, 4, 6, 10, 12].map((n) => {
-                                  const minReq =
-                                    share.paidInstallments +
-                                    share.pendingInstallmentsCount +
-                                    (share.remainingCents > 0 ? 1 : 0);
-                                  if (n < minReq) return null;
-                                  return (
-                                    <button
-                                      key={n}
-                                      type="button"
-                                      className={`chip ${share.installmentsTotal === n ? 'active' : ''}`}
-                                      style={{ padding: '3px 9px', fontSize: 11.5 }}
-                                      onClick={() =>
-                                        handleChangeMemberInstallments(bill.id, share.userId, n)
-                                      }
-                                    >
-                                      {n === 1 ? 'À vista' : `${n}x`}
-                                    </button>
-                                  );
-                                })}
+                      {/* Outgoing Debts: "Pessoa 1 está devendo X para Pessoa 2, Y para Pessoa 3..." */}
+                      {ledger.owesTo.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          {ledger.owesTo.map((pair) => {
+                            const canMarkPairPaid =
+                              isMe ||
+                              pair.creditorUserId === user.id ||
+                              activeFamily.isCurrentUserAuthor;
 
-                                {isPromptingCustomInst ? (
-                                  <form
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      handleChangeMemberInstallments(
-                                        bill.id,
-                                        share.userId,
-                                        customInstPromptShare.value
-                                      );
-                                    }}
-                                    style={{ display: 'flex', alignItems: 'center', gap: 4 }}
-                                  >
-                                    <input
-                                      className="input"
-                                      type="number"
-                                      min={1}
-                                      max={48}
-                                      style={{ width: 62, padding: '3px 7px', fontSize: 12 }}
-                                      value={customInstPromptShare.value}
-                                      onChange={(e) =>
-                                        setCustomInstPromptShare((prev) => ({
-                                          ...prev,
-                                          value: e.target.value,
-                                        }))
-                                      }
-                                    />
-                                    <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '4px 8px' }}>
-                                      OK
-                                    </button>
-                                  </form>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="chip"
-                                    style={{ padding: '3px 9px', fontSize: 11.5 }}
-                                    onClick={() =>
-                                      setCustomInstPromptShare({
-                                        billId: bill.id,
-                                        userId: share.userId,
-                                        value: String(share.installmentsTotal),
-                                      })
-                                    }
-                                  >
-                                    Outra (Nx)
-                                  </button>
+                            return (
+                              <div key={pair.creditorUserId} className="bf-pair-debt-row">
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 15 }}>
+                                    <strong>{firstNameOf(ledger.user.name)}</strong>
+                                    <span style={{ color: 'var(--muted)', fontSize: 13 }}>está devendo</span>
+                                    <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--danger)' }}>
+                                      {formatCurrency(pair.totalOwedCents, { hide })}
+                                    </span>
+                                    <ArrowRight size={15} color="var(--muted)" />
+                                    <span style={{ color: 'var(--muted)', fontSize: 13 }}>para</span>
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                      <span
+                                        className="avatar"
+                                        style={{
+                                          width: 24,
+                                          height: 24,
+                                          fontSize: 11,
+                                          background: pair.creditor.avatarColor,
+                                        }}
+                                      >
+                                        {pair.creditor.name.slice(0, 1).toUpperCase()}
+                                      </span>
+                                      <strong>{pair.creditor.name}</strong>
+                                    </div>
+                                  </div>
+
+                                  <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                                    {!isMe && pair.totalOwedCents > 0 && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-outline btn-sm"
+                                        onClick={() => openChargeModalForPair(ledger, pair)}
+                                      >
+                                        <Mail size={13} /> Cobrar {formatCurrency(pair.totalOwedCents, { hide })}
+                                      </button>
+                                    )}
+
+                                    {canMarkPairPaid && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-primary btn-sm"
+                                        onClick={() => openBulkSettlePair(ledger, pair)}
+                                      >
+                                        <Check size={14} />
+                                        {pair.creditorUserId === user.id || activeFamily.isCurrentUserAuthor
+                                          ? `Confirmar tudo pago p/ ${firstNameOf(pair.creditor.name)}`
+                                          : `Paguei tudo p/ ${firstNameOf(pair.creditor.name)}`}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Breakdown of every purchase in this pair + Original Total Purchase Value */}
+                                <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                  <div>
+                                    Referente a <strong>{pair.items.length} compra(s)</strong> (soma total original dessas compras:{' '}
+                                    <strong style={{ color: 'var(--text)' }}>
+                                      {formatCurrency(pair.originalPurchasesTotalCents, { hide })}
+                                    </strong>
+                                    {pair.immediateOwedCents !== pair.totalOwedCents && (
+                                      <span>
+                                        {' '}• Parcela atual: <strong>{formatCurrency(pair.immediateOwedCents, { hide })}</strong>
+                                      </span>
+                                    )}
+                                    ):
+                                  </div>
+                                  <div className="chips-row" style={{ marginTop: 2 }}>
+                                    {pair.items.map((it) => (
+                                      <span
+                                        key={it.billId}
+                                        className="chip"
+                                        style={{ padding: '4px 10px', fontSize: 11.5, background: 'var(--surface)' }}
+                                      >
+                                        <strong>{it.title}</strong>:{' '}
+                                        <span style={{ color: 'var(--danger)', fontWeight: 700 }}>
+                                          {formatCurrency(it.remainingCents, { hide })}
+                                        </span>
+                                        {it.installmentsTotal > 1 && (
+                                          <span> ({it.paidInstallments}/{it.installmentsTotal}x)</span>
+                                        )}
+                                        <span style={{ opacity: 0.75 }}>
+                                          {' '}• compra total {formatCurrency(it.purchaseTotalCents, { hide })}
+                                        </span>
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {pair.waitingConfirmCents > 0 && (
+                                  <div style={{ fontSize: 12, color: 'var(--warning)', fontWeight: 700 }}>
+                                    ⏳ Já informou pagamento de {formatCurrency(pair.waitingConfirmCents, { hide })} aguardando confirmação.
+                                  </div>
+                                )}
+
+                                {/* Cross-debt hint when Pessoa 2 ALSO owes Pessoa 1! */}
+                                {pair.reverseOwedCents > 0 && (
+                                  <div className="bf-cross-offset-tip">
+                                    ↔ Encontro de contas: <strong>{firstNameOf(pair.creditor.name)}</strong> também deve{' '}
+                                    <strong>{formatCurrency(pair.reverseOwedCents, { hide })}</strong> para{' '}
+                                    <strong>{firstNameOf(ledger.user.name)}</strong>.
+                                    {pair.netAfterOffsetCents > 0
+                                      ? ` Se abaterem entre si, ${firstNameOf(ledger.user.name)} só precisa transferir a diferença de ${formatCurrency(pair.netAfterOffsetCents, { hide })}!`
+                                      : ' Se abaterem entre si, essa parte fica 100% compensada!'}
+                                  </div>
                                 )}
                               </div>
-                            </div>
-                          )}
+                            );
+                          })}
                         </div>
-                      );
-                    })}
+                      )}
+
+                      {/* Incoming Credits Footer: "Quem está devendo para esta pessoa" */}
+                      {ledger.receivesFrom.length > 0 && (
+                        <div style={{ paddingTop: 8, borderTop: '1px dashed var(--border)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--primary)' }}>
+                            Tem a receber de:
+                          </span>
+                          {ledger.receivesFrom.map((rec) => (
+                            <span key={rec.debtorUserId} className="badge badge-success" style={{ padding: '4px 10px', fontSize: 11.5 }}>
+                              {rec.debtor.name}: {formatCurrency(rec.totalOwedCents, { hide })}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          ) : (
+            /* =================================================================
+               VIEW B: MURAL & FILTERED EXPENSE POSTS
+               ================================================================= */
+            <>
+              {/* Quick Summary Banner on Mural linking straight to "Quem Deve a Quem & Marcar Tudo" */}
+              {(debtOverview.allTimeTotalPurchasesCents > 0 || debtOverview.allTimePendingCents > 0) && (
+                <div className="bf-totals-banner">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div style={{ fontSize: 14, fontWeight: 800 }}>
+                      Total em compras do grupo:{' '}
+                      <span style={{ color: 'var(--primary)' }}>
+                        {formatCurrency(debtOverview.allTimeTotalPurchasesCents, { hide })}
+                      </span>
+                      {debtOverview.allTimePendingCents > 0 && (
+                        <>
+                          {' '}• Falta acertar:{' '}
+                          <span style={{ color: 'var(--danger)' }}>
+                            {formatCurrency(debtOverview.allTimePendingCents, { hide })}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                      Consulte quanto cada integrante deve para cada pessoa no total e dê baixa em tudo de uma vez.
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setKindFilter('SETTLEMENTS')}
+                    >
+                      Ver quem deve pra quem ({debtOverview.openPairsCount}) →
+                    </button>
                   </div>
                 </div>
-              );
-            })
+              )}
+
+              {/* Active Member Filter Indicator */}
+              {selectedMemberFilterObj && (
+                <div
+                  className="card-soft"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '9px 14px',
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>
+                    Mostrando apenas divisões com <strong>{selectedMemberFilterObj.user.name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setMemberFilterId(null)}
+                  >
+                    Mostrar todos
+                  </button>
+                </div>
+              )}
+
+              {/* 3. FACEBOOK-STYLE QUICK COMPOSER BAR */}
+              <div className="fb-composer-card">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
+                  <div
+                    className="avatar"
+                    style={{ width: 40, height: 40, background: user.avatarColor }}
+                  >
+                    {user.name.slice(0, 1).toUpperCase()}
+                  </div>
+                  <button
+                    type="button"
+                    className="fb-composer-trigger"
+                    onClick={() => openExpenseModal('FOOD_SPLIT', false)}
+                  >
+                    O que vocês vão dividir hoje, {firstNameOf(user.name)}? (ex: Pizza, Luz, Micro-ondas...)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => openExpenseModal('FOOD_SPLIT', true)}
+                    title="Somar itens de uma compra para descobrir o valor total e dividir"
+                  >
+                    <Calculator size={15} /> Somar Compra
+                  </button>
+                </div>
+
+                <div className="fb-composer-actions">
+                  <button
+                    type="button"
+                    className="fb-composer-action-btn"
+                    onClick={() => openExpenseModal('MONTHLY_ESSENTIAL')}
+                  >
+                    <BfFixedHouseIcon size={24} />
+                    <span>Conta Fixa</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fb-composer-action-btn"
+                    onClick={() => openExpenseModal('MONTHLY_VARIABLE')}
+                  >
+                    <BfVariableBasketIcon size={24} />
+                    <span>Variável</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fb-composer-action-btn"
+                    onClick={() => openExpenseModal('FOOD_SPLIT')}
+                  >
+                    <BfNightFoodIcon size={24} />
+                    <span>Comida à Noite</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fb-composer-action-btn"
+                    onClick={() => openExpenseModal('LONG_TERM')}
+                  >
+                    <BfInstallmentBoxIcon size={24} />
+                    <span>Parcelado</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fb-composer-action-btn"
+                    onClick={openChargeAllPendingModal}
+                  >
+                    <BfChargeMailBellIcon size={24} />
+                    <span>
+                      Cobrar {otherPendingMembersCount > 0 ? `(${otherPendingMembersCount})` : ''}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. MURAL OF SHARED EXPENSES & PURCHASES */}
+              {filteredBills.length === 0 ? (
+                <div className="card" style={{ textAlign: 'center', padding: 36, color: 'var(--muted)' }}>
+                  <p style={{ fontSize: 14, marginBottom: 14 }}>
+                    Nenhuma divisão publicada aqui ainda. Use a barra acima para lançar uma conta do mês, o lanche da noite ou uma compra parcelada!
+                  </p>
+                </div>
+              ) : (
+                filteredBills.map((bill) => {
+                  const kindInfo =
+                    EXPENSE_KIND_META[bill.expenseKind] || EXPENSE_KIND_META.MONTHLY_ESSENTIAL;
+                  const KindIcon = kindInfo.Icon;
+                  const isLongTerm = bill.expenseKind === 'LONG_TERM';
+                  const paidPct =
+                    bill.totalAmountCents > 0
+                      ? Math.min(100, Math.round((bill.confirmedCents / bill.totalAmountCents) * 100))
+                      : 0;
+                  const canManageBill = Boolean(bill.canCurrentUserManage || activeFamily.isCurrentUserAuthor);
+
+                  return (
+                    <div key={bill.id} className="fb-post-card">
+                      {/* Post Top Header */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                          <KindIcon size={40} />
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <h3 style={{ fontSize: 17, fontWeight: 800 }}>{bill.title}</h3>
+                              <span className={`badge ${kindInfo.badgeClass}`}>{kindInfo.shortLabel}</span>
+                              {bill.allConfirmed && (
+                                <span className="badge badge-success">
+                                  <CheckCircle2 size={12} /> Tudo pago
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+                              Pago por <strong>{bill.paidBy?.name || bill.createdBy?.name}</strong>
+                              {' '}• {bill.shares.length} na divisão
+                              {bill.createdAt ? ` • ${formatRelativeTime(bill.createdAt)}` : ''}
+                              {bill.deliveryFeeCents > 0 && ` • Entrega ${formatCurrency(bill.deliveryFeeCents, { hide })}`}
+                              {bill.notes && ` • "${bill.notes}"`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div style={{ textAlign: 'right' }}>
+                            <div style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 700 }}>
+                              TOTAL DA COMPRA
+                            </div>
+                            <div style={{ fontSize: 19, fontWeight: 800 }}>
+                              {formatCurrency(bill.totalAmountCents, { hide })}
+                            </div>
+                          </div>
+
+                          {canManageBill && !bill.allConfirmed && (
+                            <button
+                              type="button"
+                              className="btn btn-soft btn-sm"
+                              onClick={() => handleConfirmEntireBill(bill.id)}
+                              title="Marcar todos os participantes desta compra como pagos"
+                            >
+                              <Check size={14} /> Marcar tudo
+                            </button>
+                          )}
+
+                          {canManageBill && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => handleDeleteBill(bill)}
+                              title="Apagar do mural"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Clean Progress Bar */}
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 5 }}>
+                          <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
+                            Arrecadado:{' '}
+                            <strong style={{ color: 'var(--primary)' }}>
+                              {formatCurrency(bill.confirmedCents, { hide })}
+                            </strong>{' '}
+                            ({bill.paidSharesCount} de {bill.shares.length} quitaram)
+                          </span>
+                          {bill.pendingCents > 0 && (
+                            <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
+                              Falta <strong>{formatCurrency(bill.pendingCents, { hide })}</strong>
+                            </span>
+                          )}
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{
+                              width: `${paidPct}%`,
+                              background: bill.allConfirmed
+                                ? 'var(--primary)'
+                                : 'linear-gradient(90deg, #11c76f, #0ea5e9)',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Interactive Participant Tiles */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {bill.shares.map((share) => {
+                          const isMe = share.userId === user.id;
+                          const isPaid = share.status === 'CONFIRMED';
+                          const canEditInstallments =
+                            isLongTerm && !isPaid && (isMe || canManageBill);
+                          const canExcludeMember = canManageBill && bill.shares.length > 1;
+                          const isPromptingCustomInst =
+                            customInstPromptShare?.billId === bill.id &&
+                            customInstPromptShare?.userId === share.userId;
+
+                          return (
+                            <div
+                              key={share.userId}
+                              className={`fb-member-tile ${isPaid ? 'paid' : ''}`}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 10,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                  <div
+                                    className="avatar"
+                                    style={{
+                                      width: 34,
+                                      height: 34,
+                                      fontSize: 13,
+                                      background: share.user.avatarColor,
+                                    }}
+                                  >
+                                    {share.user.name.slice(0, 1).toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <div style={{ fontSize: 13.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                      <span>{share.user.name} {isMe && '(Você)'}</span>
+                                      {share.portions > 1 && (
+                                        <span className="badge badge-warning">{share.portions}x cotas</span>
+                                      )}
+                                      {isLongTerm && (
+                                        <span className="badge badge-essential">
+                                          {share.installmentsTotal === 1
+                                            ? 'À vista'
+                                            : `${share.paidInstallments}/${share.installmentsTotal}x`}
+                                        </span>
+                                      )}
+                                      {share.lastChargedAt && share.remainingCents > 0 && (
+                                        <span
+                                          className="badge"
+                                          style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}
+                                        >
+                                          Lembrado {formatRelativeTime(share.lastChargedAt)}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 1 }}>
+                                      <span>
+                                        Parte: <strong style={{ color: 'var(--text)' }}>{formatCurrency(share.amountCents, { hide })}</strong>
+                                      </span>
+                                      {isLongTerm && share.installmentsTotal > 1 && (
+                                        <span>
+                                          ({share.installmentsTotal}x de {formatCurrency(share.installmentValueCents, { hide })})
+                                        </span>
+                                      )}
+                                      {share.paidAmountCents > 0 && !isPaid && (
+                                        <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                                          • Pagou {formatCurrency(share.paidAmountCents, { hide })} (falta {formatCurrency(share.remainingCents, { hide })})
+                                        </span>
+                                      )}
+                                      {share.memberNote && <span>• "{share.memberNote}"</span>}
+                                      {share.authorNote && (
+                                        <span style={{ color: 'var(--danger)' }}>• {share.authorNote}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* 1-Tap Action Buttons */}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  {share.receiptUrl && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline btn-sm"
+                                      onClick={() =>
+                                        onViewReceipt({
+                                          receiptUrl: share.receiptUrl,
+                                          title: `${bill.title} — ${share.user.name}`,
+                                          brDate: formatYearMonthLabel(bill.competenceMonth || yearMonth),
+                                        })
+                                      }
+                                    >
+                                      <Receipt size={13} /> Recibo
+                                    </button>
+                                  )}
+
+                                  {isPaid && (
+                                    <span className="badge badge-success" style={{ padding: '6px 11px' }}>
+                                      <CheckCircle2 size={13} /> Pago ✓
+                                    </span>
+                                  )}
+
+                                  {share.status === 'WAITING_AUTHOR' && (
+                                    <>
+                                      <span className="badge badge-warning" style={{ padding: '6px 10px' }}>
+                                        <Clock size={13} /> Confirmar {formatCurrency(share.pendingAmountCents, { hide })}
+                                      </span>
+                                      {canManageBill && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            onClick={() =>
+                                              handleAuthorConfirmShare(bill.id, share.userId, 'CONFIRM')
+                                            }
+                                          >
+                                            <Check size={14} /> Confirmar
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="btn btn-danger-outline btn-sm"
+                                            onClick={() =>
+                                              handleAuthorConfirmShare(bill.id, share.userId, 'REJECT')
+                                            }
+                                          >
+                                            <RotateCcw size={13} /> Revisar
+                                          </button>
+                                        </>
+                                      )}
+                                    </>
+                                  )}
+
+                                  {share.remainingCents > 0 && (
+                                    <>
+                                      {!isMe && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-outline btn-sm"
+                                          onClick={() => openChargeModalForShare(bill, share)}
+                                          title={`Cobrar ${share.user.name}`}
+                                        >
+                                          <Mail size={13} /> Cobrar
+                                        </button>
+                                      )}
+
+                                      {isMe || canManageBill ? (
+                                        <button
+                                          type="button"
+                                          className="btn btn-primary btn-sm"
+                                          onClick={() => openPayModal(bill, share)}
+                                        >
+                                          {canManageBill && !isMe
+                                            ? 'Marcar pago'
+                                            : isLongTerm && share.installmentsTotal > 1
+                                              ? `Pagar ${formatCurrency(share.nextInstallmentCents, { hide })}`
+                                              : 'Já paguei'}
+                                        </button>
+                                      ) : (
+                                        <span className="badge badge-danger" style={{ padding: '5px 10px' }}>
+                                          Falta pagar
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+
+                                  {canExcludeMember && (
+                                    <button
+                                      type="button"
+                                      className="icon-btn"
+                                      style={{ width: 30, height: 30, color: 'var(--muted)' }}
+                                      onClick={() => handleExcludeMemberFromBill(bill, share)}
+                                      title={`Tirar ${share.user.name} desta divisão`}
+                                    >
+                                      <UserMinus size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Per-Member Free Installment Picker on Long-Term Purchases */}
+                              {canEditInstallments && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    flexWrap: 'wrap',
+                                    paddingTop: 6,
+                                    borderTop: '1px dashed var(--border)',
+                                  }}
+                                >
+                                  <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>
+                                    {isMe ? 'Em quantas vezes você quer pagar?' : `Parcelas de ${firstNameOf(share.user.name)}:`}
+                                  </span>
+
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                                    {[1, 2, 3, 4, 6, 10, 12].map((n) => {
+                                      const minReq =
+                                        share.paidInstallments +
+                                        share.pendingInstallmentsCount +
+                                        (share.remainingCents > 0 ? 1 : 0);
+                                      if (n < minReq) return null;
+                                      return (
+                                        <button
+                                          key={n}
+                                          type="button"
+                                          className={`chip ${share.installmentsTotal === n ? 'active' : ''}`}
+                                          style={{ padding: '3px 9px', fontSize: 11.5 }}
+                                          onClick={() =>
+                                            handleChangeMemberInstallments(bill.id, share.userId, n)
+                                          }
+                                        >
+                                          {n === 1 ? 'À vista' : `${n}x`}
+                                        </button>
+                                      );
+                                    })}
+
+                                    {isPromptingCustomInst ? (
+                                      <form
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          handleChangeMemberInstallments(
+                                            bill.id,
+                                            share.userId,
+                                            customInstPromptShare.value
+                                          );
+                                        }}
+                                        style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                                      >
+                                        <input
+                                          className="input"
+                                          type="number"
+                                          min={1}
+                                          max={48}
+                                          style={{ width: 62, padding: '3px 7px', fontSize: 12 }}
+                                          value={customInstPromptShare.value}
+                                          onChange={(e) =>
+                                            setCustomInstPromptShare((prev) => ({
+                                              ...prev,
+                                              value: e.target.value,
+                                            }))
+                                          }
+                                        />
+                                        <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '4px 8px' }}>
+                                          OK
+                                        </button>
+                                      </form>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="chip"
+                                        style={{ padding: '3px 9px', fontSize: 11.5 }}
+                                        onClick={() =>
+                                          setCustomInstPromptShare({
+                                            billId: bill.id,
+                                            userId: share.userId,
+                                            value: String(share.installmentsTotal),
+                                          })
+                                        }
+                                      >
+                                        Outra (Nx)
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </>
           )}
         </>
       )}
 
-      {/* MODAL: Invite Member (by Code or @user / Email) */}
+      {/* MODAL: Bulk Settle ("Marcar Tudo Pago") */}
+      {bulkSettleModal && activeFamily && (
+        <div className="modal-backdrop" onClick={() => setBulkSettleModal(null)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h3 style={{ fontSize: 18, fontWeight: 800 }}>Marcar Tudo como Pago</h3>
+              <button type="button" className="icon-btn" onClick={() => setBulkSettleModal(null)}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleBulkSettleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="card-soft">
+                <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  {bulkSettleModal.scope === 'FAMILY_ALL' ? (
+                    <>Quitar <strong>100% das contas em aberto</strong> em {activeFamily.name}</>
+                  ) : bulkSettleModal.scope === 'DEBTOR_ALL' ? (
+                    <>Quitar <strong>tudo que {bulkSettleModal.debtorName} deve</strong> no grupo ({bulkSettleModal.itemsCount} item/itens)</>
+                  ) : (
+                    <>
+                      Quitar tudo de <strong>{bulkSettleModal.debtorName}</strong> para{' '}
+                      <strong>{bulkSettleModal.creditorName}</strong> ({bulkSettleModal.itemsCount} compra/s)
+                    </>
+                  )}
+                </div>
+                <div style={{ fontSize: 25, fontWeight: 800, color: 'var(--primary)', marginTop: 4 }}>
+                  {formatCurrency(
+                    bulkSettleMode === 'CURRENT_INSTALLMENT'
+                      ? bulkSettleModal.immediateCents
+                      : bulkSettleModal.totalCents
+                  )}
+                </div>
+              </div>
+
+              {bulkSettleModal.scope !== 'FAMILY_ALL' &&
+                bulkSettleModal.immediateCents !== bulkSettleModal.totalCents && (
+                  <div className="field">
+                    <label>Há compras parceladas incluídas. Como deseja dar baixa?</label>
+                    <div className="chips-row">
+                      <button
+                        type="button"
+                        className={`chip ${bulkSettleMode === 'ALL_REMAINING' ? 'active' : ''}`}
+                        onClick={() => setBulkSettleMode('ALL_REMAINING')}
+                      >
+                        Quitar 100% de tudo ({formatCurrency(bulkSettleModal.totalCents)})
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${bulkSettleMode === 'CURRENT_INSTALLMENT' ? 'active' : ''}`}
+                        onClick={() => setBulkSettleMode('CURRENT_INSTALLMENT')}
+                      >
+                        Apenas parcelas atuais + à vista ({formatCurrency(bulkSettleModal.immediateCents)})
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              <div className="field">
+                <label>Forma de pagamento</label>
+                <div className="chips-row">
+                  {PAYMENT_METHODS.map((pm) => (
+                    <button
+                      key={pm.key}
+                      type="button"
+                      className={`chip ${bulkPayMethod === pm.key ? 'active' : ''}`}
+                      onClick={() => setBulkPayMethod(pm.key)}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {bulkSettleModal.scope !== 'FAMILY_ALL' && (
+                <>
+                  <div className="field">
+                    <label>Comprovante único do acerto em foto ou PDF (opcional)</label>
+                    {bulkReceiptDataUrl ? (
+                      <div className="card-soft" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--primary)' }}>
+                          Comprovante anexado ✓
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-danger-outline btn-sm"
+                          onClick={() => setBulkReceiptDataUrl('')}
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        className="card-soft"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 8,
+                          cursor: 'pointer',
+                          color: 'var(--primary)',
+                          fontWeight: 700,
+                          borderStyle: 'dashed',
+                        }}
+                      >
+                        <Camera size={17} /> Anexar comprovante Pix / PDF
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf,.pdf"
+                          hidden
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              const att = await fileToAttachmentDataUrl(f);
+                              setBulkReceiptDataUrl(att.dataUrl);
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label>Observação (opcional)</label>
+                    <input
+                      className="input"
+                      placeholder="Ex: Acerto geral pago via Pix!"
+                      value={bulkPayNote}
+                      onChange={(e) => setBulkPayNote(e.target.value)}
+                    />
+                  </div>
+
+                  {bulkSettleModal.debtorUserId === user.id && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={bulkRecordPersonal}
+                        onChange={(e) => setBulkRecordPersonal(e.target.checked)}
+                      />
+                      Registrar este acerto total nos meus gastos pessoais
+                    </label>
+                  )}
+                </>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ height: 46 }}
+                disabled={submittingBulkSettle}
+              >
+                <CheckCheck size={17} />
+                {submittingBulkSettle ? 'Processando...' : 'Confirmar e Marcar Tudo Pago'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Invite Member */}
       {showInviteModal && activeFamily && (
         <div className="modal-backdrop" onClick={() => setShowInviteModal(false)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
@@ -2163,16 +2982,16 @@ export default function FamilyView({
         </div>
       )}
 
-      {/* MODAL: Create Shared Expense / Food Split / Installment Purchase */}
+      {/* MODAL: Create Shared Expense + Purchase Total Calculator */}
       {showBillModal && activeFamily && (
         <div className="modal-backdrop" onClick={() => setShowBillModal(false)}>
           <div
             className="modal-panel"
-            style={{ maxWidth: 610, maxHeight: '90vh', overflowY: 'auto' }}
+            style={{ maxWidth: 620, maxHeight: '90vh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ fontSize: 18, fontWeight: 800 }}>Nova divisão em {activeFamily.name}</h3>
+              <h3 style={{ fontSize: 18, fontWeight: 800 }}>Nova compra / divisão em {activeFamily.name}</h3>
               <button type="button" className="icon-btn" onClick={() => setShowBillModal(false)}>
                 <X size={20} />
               </button>
@@ -2229,6 +3048,83 @@ export default function FamilyView({
               ))}
             </div>
 
+            {/* Facilitadora de Compra: Soma vários itens do carrinho para gerar o Valor Total da Compra */}
+            {splitMode !== 'CUSTOM' && (
+              <div style={{ marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className="chip"
+                  style={{ borderColor: showCartCalc ? 'var(--primary)' : 'var(--border)' }}
+                  onClick={() => setShowCartCalc((v) => !v)}
+                >
+                  <Calculator size={14} color="var(--primary)" />
+                  <span>
+                    {showCartCalc
+                      ? 'Fechar somador de itens'
+                      : 'Somar vários itens para descobrir o Valor Total da Compra'}
+                  </span>
+                </button>
+
+                {showCartCalc && (
+                  <div className="bf-cart-calc-box" style={{ marginTop: 8 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
+                      Adicione os itens do carrinho/pedido para calcular o valor total automaticamente:
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <input
+                        className="input"
+                        style={{ flex: 1.4, minWidth: 130, padding: '7px 10px', fontSize: 13 }}
+                        placeholder="Item (ex: Pizza G, Refri, Frete)"
+                        value={cartItemName}
+                        onChange={(e) => setCartItemName(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        style={{ flex: 1, minWidth: 100, padding: '7px 10px', fontSize: 13 }}
+                        placeholder="Valor R$ (ex: 49,90)"
+                        value={cartItemPrice}
+                        onChange={(e) => setCartItemPrice(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCartItem();
+                          }
+                        }}
+                      />
+                      <button type="button" className="btn btn-primary btn-sm" onClick={handleAddCartItem}>
+                        <Plus size={14} /> Somar
+                      </button>
+                    </div>
+
+                    {cartItems.length > 0 && (
+                      <>
+                        <div className="chips-row">
+                          {cartItems.map((it) => (
+                            <span key={it.id} className="chip" style={{ background: 'var(--surface)' }}>
+                              <span>{it.name}: <strong>{formatCurrency(it.cents)}</strong></span>
+                              <button
+                                type="button"
+                                style={{ color: 'var(--danger)', fontWeight: 800, marginLeft: 4 }}
+                                onClick={() => handleRemoveCartItem(it.id)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5, fontWeight: 800, color: 'var(--primary)' }}>
+                          <span>Valor Total da Compra ({cartItems.length} itens):</span>
+                          <span style={{ fontSize: 17 }}>
+                            {formatCurrency(cartItems.reduce((a, b) => a + b.cents, 0))}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleCreateBill} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
               <div className="two-col-grid">
                 <div className="field">
@@ -2237,7 +3133,7 @@ export default function FamilyView({
                       ? 'O que vocês comeram / pediram?'
                       : expenseKind === 'LONG_TERM'
                         ? 'O que vocês compraram?'
-                        : 'Nome da conta'}
+                        : 'Nome da compra / conta'}
                   </label>
                   <input
                     className="input"
@@ -2256,7 +3152,7 @@ export default function FamilyView({
 
                 {splitMode !== 'CUSTOM' && (
                   <div className="field">
-                    <label>Valor total (R$)</label>
+                    <label>Valor total da compra (R$)</label>
                     <input
                       className="input"
                       placeholder={
@@ -2273,6 +3169,38 @@ export default function FamilyView({
                   </div>
                 )}
               </div>
+
+              {/* Live Total Purchase Summary Box */}
+              {liveSplitPreview.totalCents > 0 && (
+                <div
+                  className="card-soft"
+                  style={{
+                    padding: '10px 14px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    borderColor: 'rgba(17, 199, 111, 0.35)',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>
+                    Valor Total da Compra:{' '}
+                    <strong style={{ color: 'var(--primary)', fontSize: 16 }}>
+                      {formatCurrency(liveSplitPreview.totalCents)}
+                    </strong>
+                  </span>
+                  {splitMode === 'EQUAL' && selectedMemberIds.length > 0 && (
+                    <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 700 }}>
+                      ÷ {selectedMemberIds.length} pessoa(s) ={' '}
+                      <strong style={{ color: 'var(--text)' }}>
+                        {formatCurrency(Math.round(liveSplitPreview.totalCents / selectedMemberIds.length))}
+                      </strong>{' '}
+                      cada
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Split Mode Chips */}
               <div className="field">
@@ -2320,7 +3248,7 @@ export default function FamilyView({
                     <span style={{ fontSize: 12.5, fontWeight: 800 }}>
                       {expenseKind === 'FOOD_SPLIT'
                         ? `Toque em quem comeu (${selectedMemberIds.length} pessoa${selectedMemberIds.length === 1 ? '' : 's'})`
-                        : `Quem entra nesta divisão? (${selectedMemberIds.length} de ${activeFamily.members.length})`}
+                        : `Quem entra nesta compra? (${selectedMemberIds.length} de ${activeFamily.members.length})`}
                     </span>
                     <button
                       type="button"
@@ -2494,7 +3422,7 @@ export default function FamilyView({
               {splitMode === 'CUSTOM' && (
                 <div className="card-soft" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
-                    Deixe vazio quem não entrou na divisão:
+                    Deixe vazio quem não entrou na compra:
                   </div>
                   {activeFamily.members.map((m) => (
                     <div key={m.userId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -2533,7 +3461,7 @@ export default function FamilyView({
 
               <div className="two-col-grid">
                 <div className="field">
-                  <label>Quem pagou na hora / vai receber?</label>
+                  <label>Quem pagou a compra (para quem os outros vão dever)?</label>
                   <select
                     className="select"
                     value={paidByUserId}
@@ -2551,7 +3479,7 @@ export default function FamilyView({
                   <label>Recado / observação (opcional)</label>
                   <input
                     className="input"
-                    placeholder="Ex: Pedimos na pizzaria do bairro"
+                    placeholder="Ex: Compra no cartão / pizzaria"
                     value={billNotes}
                     onChange={(e) => setBillNotes(e.target.value)}
                   />
@@ -2568,14 +3496,14 @@ export default function FamilyView({
               </label>
 
               <button type="submit" className="btn btn-primary" style={{ height: 46 }}>
-                Publicar no mural do grupo
+                Publicar compra no grupo
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODAL: Pay Share / Installments */}
+      {/* MODAL: Pay Single Share / Installments */}
       {payingShareInfo && (
         <div className="modal-backdrop" onClick={() => setPayingShareInfo(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
@@ -2779,9 +3707,7 @@ export default function FamilyView({
               <div className="card-soft">
                 <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
                   Para: <strong style={{ color: 'var(--text)' }}>{chargeModal.targetName}</strong>
-                  {emailComposeLinks.toList && (
-                    <span> ({emailComposeLinks.toList})</span>
-                  )}
+                  {emailComposeLinks.toList && <span> ({emailComposeLinks.toList})</span>}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 1 }}>
                   Referente a: <strong>{chargeModal.title}</strong>
@@ -2899,7 +3825,6 @@ export default function FamilyView({
                 />
               </div>
 
-              {/* Automatic Email Toggle */}
               <div className="card-soft" style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: emailServerReady ? 'pointer' : 'default' }}>
                   <input
@@ -2935,7 +3860,6 @@ export default function FamilyView({
                     : 'Enviar Aviso no BolsoFácil'}
               </button>
 
-              {/* Direct Email (Gmail / Mailto) + WhatsApp + Copy Options */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
                 {emailComposeLinks.toList && (
                   <a

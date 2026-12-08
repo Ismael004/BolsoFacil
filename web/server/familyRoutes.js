@@ -302,6 +302,160 @@ function enrichFamily(family, state, currentUserId, competenceMonth = null) {
 
   const myIncomingCharges = familyCharges.filter((c) => c.toUserId === currentUserId);
 
+  // =========================================================================
+  // PAIRWISE DEBT MATRIX ("Quem deve quanto para quem no total") & TOTALS
+  // Computed across ALL bills of this family so no past/installment debt hides!
+  // =========================================================================
+  const allFamilyBills = state.familyBills
+    .filter((b) => b.familyId === family.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  let allTimeTotalPurchasesCents = 0;
+  let allTimeConfirmedCents = 0;
+  let allTimeWaitingCents = 0;
+  let allTimePendingCents = 0;
+  let waitingSharesCount = 0;
+
+  const frontedByMemberMap = new Map();
+  const consumedByMemberMap = new Map();
+  const paidByMemberMap = new Map();
+  const ownUnmarkedByMemberMap = new Map();
+
+  // Key: `${debtorId}->${creditorId}`
+  const pairMap = new Map();
+
+  for (const rawBill of allFamilyBills) {
+    const receiverId = Number(rawBill.paidByUserId || rawBill.createdByUserId || family.ownerId);
+    const kind = VALID_EXPENSE_KINDS.includes(rawBill.expenseKind)
+      ? rawBill.expenseKind
+      : 'MONTHLY_ESSENTIAL';
+
+    allTimeTotalPurchasesCents += Number(rawBill.totalAmountCents) || 0;
+    frontedByMemberMap.set(
+      receiverId,
+      (frontedByMemberMap.get(receiverId) || 0) + (Number(rawBill.totalAmountCents) || 0)
+    );
+
+    for (const rawS of rawBill.shares || []) {
+      const s = hydrateShareRuntime(rawS);
+      allTimeConfirmedCents += s.paidAmountCents;
+      allTimeWaitingCents += s.pendingAmountCents;
+      allTimePendingCents += s.remainingCents;
+      if (s.pendingAmountCents > 0) waitingSharesCount++;
+
+      consumedByMemberMap.set(s.userId, (consumedByMemberMap.get(s.userId) || 0) + s.amountCents);
+      paidByMemberMap.set(s.userId, (paidByMemberMap.get(s.userId) || 0) + s.paidAmountCents);
+
+      if (s.userId === receiverId) {
+        if (s.remainingCents > 0) {
+          ownUnmarkedByMemberMap.set(
+            s.userId,
+            (ownUnmarkedByMemberMap.get(s.userId) || 0) + s.remainingCents
+          );
+        }
+        continue;
+      }
+
+      if (s.remainingCents <= 0 && s.pendingAmountCents <= 0) continue;
+
+      const pairKey = `${s.userId}->${receiverId}`;
+      let entry = pairMap.get(pairKey);
+      if (!entry) {
+        entry = {
+          debtorUserId: s.userId,
+          creditorUserId: receiverId,
+          debtor: enrichUserBrief(usersById.get(s.userId)),
+          creditor: enrichUserBrief(usersById.get(receiverId)),
+          totalOwedCents: 0,
+          immediateOwedCents: 0,
+          waitingConfirmCents: 0,
+          originalPurchasesTotalCents: 0,
+          items: [],
+        };
+        pairMap.set(pairKey, entry);
+      }
+
+      const dueNow =
+        kind === 'LONG_TERM' && s.installmentsTotal > 1
+          ? s.nextInstallmentCents
+          : s.remainingCents;
+
+      entry.totalOwedCents += s.remainingCents;
+      entry.immediateOwedCents += dueNow;
+      entry.waitingConfirmCents += s.pendingAmountCents;
+      entry.originalPurchasesTotalCents += Number(rawBill.totalAmountCents) || 0;
+      entry.items.push({
+        billId: rawBill.id,
+        title: rawBill.title,
+        expenseKind: kind,
+        competenceMonth: rawBill.competenceMonth || '',
+        purchaseTotalCents: Number(rawBill.totalAmountCents) || 0,
+        shareTotalCents: s.amountCents,
+        paidAmountCents: s.paidAmountCents,
+        remainingCents: s.remainingCents,
+        nextInstallmentCents: dueNow,
+        installmentsTotal: s.installmentsTotal,
+        paidInstallments: s.paidInstallments,
+        pendingAmountCents: s.pendingAmountCents,
+      });
+    }
+  }
+
+  // Enrich reverse cross-debts so UI can show both gross debts AND net offset tip!
+  for (const entry of pairMap.values()) {
+    const rev = pairMap.get(`${entry.creditorUserId}->${entry.debtorUserId}`);
+    entry.reverseOwedCents = rev ? rev.totalOwedCents : 0;
+    entry.netAfterOffsetCents = Math.max(0, entry.totalOwedCents - entry.reverseOwedCents);
+  }
+
+  const allPairsList = Array.from(pairMap.values());
+  const openPairsCount = allPairsList.filter((p) => p.totalOwedCents > 0).length;
+
+  const perMemberLedgers = members.map((mem) => {
+    const uid = mem.userId;
+    const owesTo = allPairsList
+      .filter((p) => p.debtorUserId === uid && (p.totalOwedCents > 0 || p.waitingConfirmCents > 0))
+      .sort((a, b) => b.totalOwedCents - a.totalOwedCents);
+
+    const receivesFrom = allPairsList
+      .filter((p) => p.creditorUserId === uid && (p.totalOwedCents > 0 || p.waitingConfirmCents > 0))
+      .sort((a, b) => b.totalOwedCents - a.totalOwedCents)
+      .map((p) => ({
+        debtorUserId: p.debtorUserId,
+        debtor: p.debtor,
+        totalOwedCents: p.totalOwedCents,
+        immediateOwedCents: p.immediateOwedCents,
+        waitingConfirmCents: p.waitingConfirmCents,
+        itemsCount: p.items.length,
+      }));
+
+    const totalOwingCents = owesTo.reduce((acc, o) => acc + o.totalOwedCents, 0);
+    const totalImmediateOwingCents = owesTo.reduce((acc, o) => acc + o.immediateOwedCents, 0);
+    const totalWaitingConfirmCents = owesTo.reduce((acc, o) => acc + o.waitingConfirmCents, 0);
+    const totalToReceiveCents = receivesFrom.reduce((acc, r) => acc + r.totalOwedCents, 0);
+    const totalWaitingToConfirmForMe = receivesFrom.reduce(
+      (acc, r) => acc + r.waitingConfirmCents,
+      0
+    );
+
+    return {
+      userId: uid,
+      isOwner: mem.isOwner,
+      user: mem.user,
+      totalFrontedPurchasesCents: frontedByMemberMap.get(uid) || 0,
+      totalConsumedCents: consumedByMemberMap.get(uid) || 0,
+      totalAlreadyPaidCents: paidByMemberMap.get(uid) || 0,
+      ownUnmarkedShareCents: ownUnmarkedByMemberMap.get(uid) || 0,
+      totalOwingCents,
+      totalImmediateOwingCents,
+      totalWaitingConfirmCents,
+      totalToReceiveCents,
+      totalWaitingToConfirmForMe,
+      owesTo,
+      receivesFrom,
+    };
+  });
+
   return {
     id: family.id,
     name: family.name,
@@ -314,6 +468,17 @@ function enrichFamily(family, state, currentUserId, competenceMonth = null) {
     createdAt: family.createdAt,
     members,
     memberBalances,
+    debtOverview: {
+      allTimeTotalPurchasesCents,
+      allTimeConfirmedCents,
+      allTimeWaitingCents,
+      allTimePendingCents,
+      monthTotalPurchasesCents: totalMonthCents,
+      totalBillsCount: allFamilyBills.length,
+      openPairsCount,
+      waitingSharesCount,
+      perMemberLedgers,
+    },
     bills: enrichedBills,
     charges: familyCharges,
     myIncomingCharges,
@@ -1349,6 +1514,283 @@ export async function handleFamilyRoutes({ method, pathname, searchParams, body,
     charge.status = 'SETTLED';
     store.persist();
     return { family: enrichFamily(family, state, user.id, searchParams.get('month') || currentYearMonth()) };
+  }
+
+  // POST /api/families/:id/settle — Bulk "Marcar tudo pago"
+  // Supports scopes:
+  // - 'PAIR': settle everything debtorUserId owes to creditorUserId
+  // - 'DEBTOR_ALL': settle everything debtorUserId owes across the entire family (+ own unmarked shares)
+  // - 'CONFIRM_ALL_WAITING': confirm all WAITING_AUTHOR shares that current user can confirm
+  // - 'FAMILY_ALL': Author marks 100% of all family shares as paid/confirmed
+  if (method === 'POST' && subPath === 'settle') {
+    const scope = ['PAIR', 'DEBTOR_ALL', 'CONFIRM_ALL_WAITING', 'FAMILY_ALL'].includes(body.scope)
+      ? body.scope
+      : 'PAIR';
+    const settleMode =
+      body.settleMode === 'CURRENT_INSTALLMENT' ? 'CURRENT_INSTALLMENT' : 'ALL_REMAINING';
+    const paymentMethod = String(body.paymentMethod || 'PIX');
+    const note = String(body.note || '').trim();
+    const recordPersonalExpense = Boolean(body.recordPersonalExpense);
+    const now = Date.now();
+
+    let savedReceipt = null;
+    if (body.receiptDataUrl) {
+      savedReceipt = store.saveImageBase64(body.receiptDataUrl, 'settle');
+    }
+
+    const familyBills = state.familyBills.filter((b) => b.familyId === family.id);
+    let affectedSharesCount = 0;
+    let totalSettledCents = 0;
+    const notifiedCreditors = new Map(); // creditorId -> sumCents
+
+    if (scope === 'FAMILY_ALL') {
+      if (!isAuthor) {
+        throw new HttpError(403, 'Apenas o autor do grupo pode quitar todas as contas da família de uma vez.');
+      }
+      for (const bill of familyBills) {
+        for (const s of bill.shares) {
+          const h = hydrateShareRuntime(s);
+          const delta = h.amountCents - h.paidAmountCents;
+          if (delta > 0 || h.pendingAmountCents > 0) {
+            s.paidAmountCents = h.amountCents;
+            s.paidInstallments = h.installmentsTotal;
+            s.pendingAmountCents = 0;
+            s.pendingInstallmentsCount = 0;
+            s.paidAt = s.paidAt || now;
+            s.paymentMethod = s.paymentMethod || paymentMethod;
+            s.confirmedByUserId = user.id;
+            s.confirmedAt = now;
+            if (Array.isArray(s.payments)) {
+              s.payments.forEach((p) => {
+                if (p.status === 'WAITING_AUTHOR') {
+                  p.status = 'CONFIRMED';
+                  p.confirmedAt = now;
+                }
+              });
+            }
+            syncShareMutableFields(s);
+            affectedSharesCount++;
+            totalSettledCents += Math.max(delta, h.pendingAmountCents);
+          }
+        }
+      }
+      state.familyCharges.forEach((c) => {
+        if (c.familyId === family.id && c.status === 'OPEN') {
+          c.status = 'SETTLED';
+        }
+      });
+    } else if (scope === 'CONFIRM_ALL_WAITING') {
+      for (const bill of familyBills) {
+        const receiverId = Number(bill.paidByUserId || bill.createdByUserId || family.ownerId);
+        if (!isAuthor && receiverId !== user.id) continue;
+        for (const s of bill.shares) {
+          const h = hydrateShareRuntime(s);
+          if (h.pendingAmountCents <= 0) continue;
+          s.paidAmountCents = Math.min(h.amountCents, h.paidAmountCents + h.pendingAmountCents);
+          s.paidInstallments =
+            s.paidAmountCents >= h.amountCents
+              ? h.installmentsTotal
+              : Math.min(h.installmentsTotal, h.paidInstallments + Math.max(1, h.pendingInstallmentsCount));
+          s.pendingAmountCents = 0;
+          s.pendingInstallmentsCount = 0;
+          s.confirmedByUserId = user.id;
+          s.confirmedAt = now;
+          if (Array.isArray(s.payments)) {
+            s.payments.forEach((p) => {
+              if (p.status === 'WAITING_AUTHOR') {
+                p.status = 'CONFIRMED';
+                p.confirmedAt = now;
+              }
+            });
+          }
+          syncShareMutableFields(s);
+          affectedSharesCount++;
+          totalSettledCents += h.pendingAmountCents;
+        }
+      }
+    } else {
+      // 'PAIR' or 'DEBTOR_ALL'
+      const debtorUserId = Number(body.debtorUserId || user.id);
+      const creditorUserId = scope === 'PAIR' ? Number(body.creditorUserId) : null;
+
+      if (scope === 'PAIR' && !creditorUserId) {
+        throw new HttpError(400, 'Informe quem vai receber a quitação.');
+      }
+
+      if (
+        debtorUserId !== user.id &&
+        !isAuthor &&
+        !(scope === 'PAIR' && creditorUserId === user.id)
+      ) {
+        throw new HttpError(403, 'Sem permissão para marcar estas contas como pagas.');
+      }
+
+      for (const bill of familyBills) {
+        const receiverId = Number(bill.paidByUserId || bill.createdByUserId || family.ownerId);
+        if (scope === 'PAIR' && receiverId !== creditorUserId) continue;
+
+        const share = bill.shares.find((s) => s.userId === debtorUserId);
+        if (!share) continue;
+        const h = hydrateShareRuntime(share);
+
+        const autoConfirm = isAuthor || receiverId === user.id;
+
+        // If receiver/author is confirming waiting + remaining together:
+        if (autoConfirm && (h.remainingCents > 0 || h.pendingAmountCents > 0)) {
+          const isMultiInst =
+            settleMode === 'CURRENT_INSTALLMENT' &&
+            bill.expenseKind === 'LONG_TERM' &&
+            h.installmentsTotal > 1 &&
+            h.remainingCents > 0;
+
+          const payNowCents = isMultiInst
+            ? h.pendingAmountCents + h.nextInstallmentCents
+            : h.pendingAmountCents + h.remainingCents;
+          const instDelta = isMultiInst
+            ? Math.max(1, h.pendingInstallmentsCount + 1)
+            : h.remainingInstallments + h.pendingInstallmentsCount;
+
+          if (payNowCents <= 0) continue;
+
+          share.paidAmountCents = Math.min(h.amountCents, h.paidAmountCents + payNowCents);
+          share.paidInstallments =
+            share.paidAmountCents >= h.amountCents
+              ? h.installmentsTotal
+              : Math.min(h.installmentsTotal, h.paidInstallments + Math.max(1, instDelta));
+          share.pendingAmountCents = 0;
+          share.pendingInstallmentsCount = 0;
+          share.paidAt = now;
+          share.paymentMethod = paymentMethod;
+          if (note) share.memberNote = note;
+          if (savedReceipt) share.receiptFileName = savedReceipt;
+          share.confirmedByUserId = user.id;
+          share.confirmedAt = now;
+          if (!Array.isArray(share.payments)) share.payments = [];
+          share.payments.push({
+            id: store.nextId(),
+            installmentsCount: Math.max(1, instDelta),
+            amountCents: payNowCents,
+            paymentMethod,
+            receiptFileName: savedReceipt,
+            note: note || 'Quitação em lote (Marcar tudo pago)',
+            status: 'CONFIRMED',
+            paidAt: now,
+            confirmedAt: now,
+          });
+          syncShareMutableFields(share);
+          affectedSharesCount++;
+          totalSettledCents += payNowCents;
+        } else if (!autoConfirm && h.remainingCents > 0) {
+          // Debtor reporting bulk payment to creditor/author
+          const isMultiInst =
+            settleMode === 'CURRENT_INSTALLMENT' &&
+            bill.expenseKind === 'LONG_TERM' &&
+            h.installmentsTotal > 1;
+          const payNowCents = isMultiInst ? h.nextInstallmentCents : h.remainingCents;
+          const instDelta = isMultiInst ? 1 : Math.max(1, h.remainingInstallments);
+
+          share.pendingAmountCents = Math.min(
+            h.amountCents - h.paidAmountCents,
+            h.pendingAmountCents + payNowCents
+          );
+          share.pendingInstallmentsCount = Math.min(
+            h.installmentsTotal - h.paidInstallments,
+            h.pendingInstallmentsCount + instDelta
+          );
+          share.paidAt = now;
+          share.paymentMethod = paymentMethod;
+          if (note) share.memberNote = note;
+          if (savedReceipt) share.receiptFileName = savedReceipt;
+          if (!Array.isArray(share.payments)) share.payments = [];
+          share.payments.push({
+            id: store.nextId(),
+            installmentsCount: instDelta,
+            amountCents: payNowCents,
+            paymentMethod,
+            receiptFileName: savedReceipt,
+            note: note || 'Quitação total enviada',
+            status: 'WAITING_AUTHOR',
+            paidAt: now,
+            confirmedAt: null,
+          });
+          syncShareMutableFields(share);
+          affectedSharesCount++;
+          totalSettledCents += payNowCents;
+          notifiedCreditors.set(receiverId, (notifiedCreditors.get(receiverId) || 0) + payNowCents);
+        }
+      }
+
+      // Auto-resolve open charges for settled debtor
+      state.familyCharges.forEach((c) => {
+        if (
+          c.familyId === family.id &&
+          c.toUserId === debtorUserId &&
+          c.status === 'OPEN' &&
+          (!creditorUserId || c.fromUserId === creditorUserId)
+        ) {
+          c.status = 'SETTLED';
+        }
+      });
+
+      // Notify creditors / author if debtor submitted bulk payment
+      for (const [credId, sumCents] of notifiedCreditors.entries()) {
+        if (credId !== user.id) {
+          store.addNotification({
+            userId: credId,
+            type: 'BILL_WAITING_CONFIRM',
+            title: `Acerto total enviado em "${family.name}"`,
+            message: `${user.name} marcou ${formatCentsBr(sumCents)} como pago! Confirme no painel de Acertos.`,
+            linkTab: 'family',
+          });
+        }
+      }
+      if (family.ownerId !== user.id && !notifiedCreditors.has(family.ownerId) && notifiedCreditors.size > 0) {
+        store.addNotification({
+          userId: family.ownerId,
+          type: 'BILL_WAITING_CONFIRM',
+          title: `Quitação enviada em "${family.name}"`,
+          message: `${user.name} informou quitação de ${formatCentsBr(totalSettledCents)}.`,
+          linkTab: 'family',
+        });
+      }
+
+      // Optional: record consolidated personal expense when debtor pays their own debts
+      if (recordPersonalExpense && debtorUserId === user.id && totalSettledCents > 0) {
+        const myCats = store.seedCategoriesForUser(user.id);
+        const matchedCat =
+          myCats.find((c) => c.name === 'Contas Básicas') ||
+          myCats.find((c) => c.type === 'EXPENSE');
+        const credUser = creditorUserId ? state.users.find((u) => u.id === creditorUserId) : null;
+        state.transactions.push({
+          id: store.nextId(),
+          clientUid: crypto.randomUUID(),
+          userId: user.id,
+          title: credUser
+            ? `Acerto total p/ ${credUser.name} (${family.name})`
+            : `Quitação geral (${family.name})`,
+          amountCents: totalSettledCents,
+          type: 'EXPENSE',
+          categoryId: matchedCat.id,
+          dateEpochDay: todayEpochDay(),
+          paymentMethod,
+          notes: note || 'Quitação de contas compartilhadas na família',
+          receiptFileName: savedReceipt,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+
+    if (affectedSharesCount === 0) {
+      throw new HttpError(400, 'Nenhuma pendência encontrada para quitar.');
+    }
+
+    store.persist();
+    return {
+      affectedSharesCount,
+      totalSettledCents,
+      family: enrichFamily(family, state, user.id, searchParams.get('month') || currentYearMonth()),
+    };
   }
 
   return undefined;
