@@ -33,7 +33,8 @@ data class RemoteTransactionDto(
     val paymentMethod: String,
     val notes: String,
     val createdAtMillis: Long,
-    val receiptBase64: String?,
+    val hasRemoteReceipt: Boolean = false,
+    val receiptBase64: String? = null,
 )
 
 data class RemoteSyncResponse(
@@ -48,6 +49,20 @@ data class RemoteFamilyMember(
     val userId: Long,
     val name: String,
     val username: String,
+    val email: String = "",
+    val avatarColor: String = "#11C76F",
+)
+
+data class RemoteMemberBalance(
+    val userId: Long,
+    val isOwner: Boolean,
+    val name: String,
+    val username: String,
+    val email: String,
+    val avatarColor: String,
+    val openCents: Long,
+    val waitingCents: Long,
+    val paidCents: Long,
 )
 
 data class RemoteBillShare(
@@ -68,8 +83,10 @@ data class RemoteFamilyBill(
     val title: String,
     val expenseKind: String,
     val categoryName: String,
+    val paidByName: String,
     val totalAmountCents: Long,
     val confirmedCents: Long,
+    val pendingCents: Long,
     val allConfirmed: Boolean,
     val canCurrentUserManage: Boolean,
     val shares: List<RemoteBillShare>,
@@ -78,14 +95,17 @@ data class RemoteFamilyBill(
 data class RemoteFamilyGroup(
     val id: Long,
     val name: String,
+    val description: String,
     val groupType: String,
     val inviteCode: String,
     val pixKey: String,
     val isCurrentUserAuthor: Boolean,
     val memberCount: Int,
     val members: List<RemoteFamilyMember>,
+    val memberBalances: List<RemoteMemberBalance>,
     val totalMonthCents: Long,
     val confirmedMonthCents: Long,
+    val pendingMonthCents: Long,
     val bills: List<RemoteFamilyBill>,
 )
 
@@ -125,8 +145,9 @@ class BolsoFacilApiClient {
         val base = serverUrl.trim().trimEnd('/')
         val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 12_000
-            readTimeout = 25_000
+            // Generous timeouts so Render Free cold-starts (~30s wake-up) never fail auto-sync
+            connectTimeout = 35_000
+            readTimeout = 60_000
             setRequestProperty("Accept", "application/json")
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
@@ -202,6 +223,7 @@ class BolsoFacilApiClient {
         categories: List<RemoteCategoryDto>,
         transactions: List<RemoteTransactionDto>,
         deletedClientUids: Set<String>,
+        includeReceiptBase64: Boolean = true,
     ): RemoteSyncResponse {
         val catArray = JSONArray()
         for (c in categories) {
@@ -241,7 +263,7 @@ class BolsoFacilApiClient {
             .put("categories", catArray)
             .put("transactions", txArray)
             .put("deletedClientUids", delArray)
-            .put("includeReceiptBase64", true)
+            .put("includeReceiptBase64", includeReceiptBase64)
 
         val res = requestJson(serverUrl, "/api/sync", method = "POST", token = token, body = payload)
 
@@ -264,6 +286,7 @@ class BolsoFacilApiClient {
         val resTxs = res.optJSONArray("transactions") ?: JSONArray()
         for (i in 0 until resTxs.length()) {
             val item = resTxs.getJSONObject(i)
+            val receiptUrl = if (item.isNull("receiptUrl")) "" else item.optString("receiptUrl", "")
             outTxs.add(
                 RemoteTransactionDto(
                     clientUid = item.getString("clientUid"),
@@ -275,6 +298,7 @@ class BolsoFacilApiClient {
                     paymentMethod = item.optString("paymentMethod", "PIX"),
                     notes = item.optString("notes", ""),
                     createdAtMillis = item.optLong("createdAt", System.currentTimeMillis()),
+                    hasRemoteReceipt = receiptUrl.isNotBlank() || !item.isNull("receiptFileName") && item.optString("receiptFileName").isNotBlank(),
                     receiptBase64 = if (item.isNull("receiptBase64")) null else item.optString("receiptBase64"),
                 )
             )
@@ -305,9 +329,29 @@ class BolsoFacilApiClient {
         return list
     }
 
-    suspend fun createFamily(serverUrl: String, token: String, name: String, groupType: String): RemoteFamilyGroup {
-        val body = JSONObject().put("name", name).put("groupType", groupType)
+    suspend fun createFamily(
+        serverUrl: String,
+        token: String,
+        name: String,
+        groupType: String,
+        pixKey: String = "",
+    ): RemoteFamilyGroup {
+        val body = JSONObject()
+            .put("name", name)
+            .put("groupType", groupType)
+            .put("pixKey", pixKey.trim())
         val res = requestJson(serverUrl, "/api/families", method = "POST", token = token, body = body)
+        return parseFamily(res.getJSONObject("family"))
+    }
+
+    suspend fun updateFamilyPixKey(
+        serverUrl: String,
+        token: String,
+        familyId: Long,
+        pixKey: String,
+    ): RemoteFamilyGroup {
+        val body = JSONObject().put("pixKey", pixKey.trim())
+        val res = requestJson(serverUrl, "/api/families/$familyId/settings", method = "PUT", token = token, body = body)
         return parseFamily(res.getJSONObject("family"))
     }
 
@@ -389,8 +433,13 @@ class BolsoFacilApiClient {
         familyId: Long,
         targetUserId: Long,
         billId: Long?,
-    ): RemoteFamilyGroup {
-        val body = JSONObject().put("targetUserId", targetUserId).put("tone", "FRIENDLY")
+        sendEmail: Boolean = true,
+    ): Pair<RemoteFamilyGroup, Int> {
+        val body = JSONObject()
+            .put("targetUserId", targetUserId)
+            .put("tone", "FRIENDLY")
+            .put("sendEmail", sendEmail)
+            .put("appUrl", serverUrl.trim().trimEnd('/'))
         if (billId != null) body.put("billId", billId)
         val res = requestJson(
             serverUrl,
@@ -399,7 +448,8 @@ class BolsoFacilApiClient {
             token = token,
             body = body,
         )
-        return parseFamily(res.getJSONObject("family"))
+        val emailSentCount = res.optInt("emailSentCount", 0)
+        return parseFamily(res.getJSONObject("family")) to emailSentCount
     }
 
     suspend fun payFamilyShare(
@@ -455,6 +505,28 @@ class BolsoFacilApiClient {
                     userId = m.getLong("userId"),
                     name = u.optString("name", "Integrante"),
                     username = u.optString("username", "usuario"),
+                    email = u.optString("email", ""),
+                    avatarColor = u.optString("avatarColor", "#11C76F"),
+                )
+            )
+        }
+
+        val balancesArr = obj.optJSONArray("memberBalances") ?: JSONArray()
+        val parsedBalances = mutableListOf<RemoteMemberBalance>()
+        for (i in 0 until balancesArr.length()) {
+            val mb = balancesArr.getJSONObject(i)
+            val u = mb.optJSONObject("user") ?: JSONObject()
+            parsedBalances.add(
+                RemoteMemberBalance(
+                    userId = mb.getLong("userId"),
+                    isOwner = mb.optBoolean("isOwner", false),
+                    name = u.optString("name", "Integrante"),
+                    username = u.optString("username", "usuario"),
+                    email = u.optString("email", ""),
+                    avatarColor = u.optString("avatarColor", "#11C76F"),
+                    openCents = mb.optLong("openCents", 0L),
+                    waitingCents = mb.optLong("waitingCents", 0L),
+                    paidCents = mb.optLong("paidCents", 0L),
                 )
             )
         }
@@ -464,6 +536,7 @@ class BolsoFacilApiClient {
 
         for (i in 0 until billsJson.length()) {
             val b = billsJson.getJSONObject(i)
+            val paidByObj = b.optJSONObject("paidBy") ?: b.optJSONObject("createdBy") ?: JSONObject()
             val sharesJson = b.optJSONArray("shares") ?: JSONArray()
             val shares = mutableListOf<RemoteBillShare>()
             for (j in 0 until sharesJson.length()) {
@@ -493,8 +566,10 @@ class BolsoFacilApiClient {
                     title = b.getString("title"),
                     expenseKind = b.optString("expenseKind", "MONTHLY_ESSENTIAL"),
                     categoryName = b.optString("categoryName", "Contas Básicas"),
+                    paidByName = paidByObj.optString("name", ""),
                     totalAmountCents = b.getLong("totalAmountCents"),
                     confirmedCents = b.optLong("confirmedCents", 0L),
+                    pendingCents = b.optLong("pendingCents", 0L),
                     allConfirmed = b.optBoolean("allConfirmed", false),
                     canCurrentUserManage = b.optBoolean("canCurrentUserManage", false),
                     shares = shares,
@@ -505,14 +580,17 @@ class BolsoFacilApiClient {
         return RemoteFamilyGroup(
             id = obj.getLong("id"),
             name = obj.getString("name"),
+            description = obj.optString("description", ""),
             groupType = obj.optString("groupType", "FAMILY"),
             inviteCode = obj.getString("inviteCode"),
             pixKey = obj.optString("pixKey", ""),
             isCurrentUserAuthor = obj.optBoolean("isCurrentUserAuthor", false),
             memberCount = parsedMembers.size,
             members = parsedMembers,
+            memberBalances = parsedBalances,
             totalMonthCents = stats.optLong("totalMonthCents", 0L),
             confirmedMonthCents = stats.optLong("confirmedMonthCents", 0L),
+            pendingMonthCents = stats.optLong("pendingMonthCents", 0L),
             bills = bills,
         )
     }

@@ -2,6 +2,7 @@ package com.bolsofacil.app.ui.screens.settings
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class SettingsUiState(
     val monthlyBudgetCents: Long = 0L,
@@ -27,8 +32,9 @@ data class SettingsUiState(
 )
 
 class SettingsViewModel(
-    repository: ExpenseRepository,
+    private val repository: ExpenseRepository,
     private val preferencesManager: PreferencesManager,
+    private val onBudgetChangedSync: () -> Unit = {},
 ) : ViewModel() {
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -53,6 +59,7 @@ class SettingsViewModel(
     fun updateMonthlyBudget(cents: Long) {
         viewModelScope.launch {
             preferencesManager.setMonthlyBudgetCents(cents)
+            onBudgetChangedSync()
         }
     }
 
@@ -67,12 +74,33 @@ class SettingsViewModel(
         CsvExporter.exportToFile(context, "BolsoFacil_Extrato_Completo", items)
     }
 
+    suspend fun exportBackupVaultJson(context: Context): Uri = withContext(Dispatchers.IO) {
+        val jsonText = repository.exportLocalBackupVaultJson()
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val outFile = File(exportDir, "bolsofacil-backup-$stamp.json")
+        outFile.writeText(jsonText, Charsets.UTF_8)
+        FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            outFile,
+        )
+    }
+
+    suspend fun importBackupVaultJson(context: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
+        val rawText = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            it.readText()
+        } ?: error("Não foi possível ler o arquivo selecionado.")
+        repository.importLocalBackupVaultJson(rawText)
+    }
+
     class Factory(
         private val repository: ExpenseRepository,
         private val preferencesManager: PreferencesManager,
+        private val onBudgetChangedSync: () -> Unit = {},
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SettingsViewModel(repository, preferencesManager) as T
+            SettingsViewModel(repository, preferencesManager, onBudgetChangedSync) as T
     }
 }

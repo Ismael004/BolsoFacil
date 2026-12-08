@@ -76,6 +76,7 @@ fun BolsoFacilNavHost(
             repository = container.repository,
             preferencesManager = container.preferencesManager,
             apiClient = container.apiClient,
+            isAutoSyncingFlow = container.isAutoSyncing,
         ),
     )
 
@@ -157,6 +158,9 @@ fun BolsoFacilNavHost(
                         factory = SettingsViewModel.Factory(
                             repository = container.repository,
                             preferencesManager = container.preferencesManager,
+                            onBudgetChangedSync = {
+                                container.requestAutoSync(debounceMs = 1_200L, force = true)
+                            },
                         ),
                     )
                     SettingsScreen(

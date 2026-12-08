@@ -1,6 +1,8 @@
 package com.bolsofacil.app.ui.screens.settings
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,11 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +71,22 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showBudgetDialog by remember { mutableStateOf(false) }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    viewModel.importBackupVaultJson(context, uri)
+                }.onSuccess { count ->
+                    snackbarHostState.showSnackbar("Backup restaurado! $count lançamento(s) integrado(s) sem perder nada.")
+                }.onFailure { err ->
+                    snackbarHostState.showSnackbar(err.message ?: "Arquivo de backup inválido.")
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -244,26 +264,54 @@ fun SettingsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
-                    SettingsActionRow(
-                        icon = Icons.Rounded.FileDownload,
-                        title = "Exportar Extrato Completo (CSV)",
-                        subtitle = "${state.totalTransactionsCount} lançamento(s) prontos para planilha",
-                        onClick = {
-                            scope.launch {
-                                if (state.totalTransactionsCount == 0) {
-                                    snackbarHostState.showSnackbar("Ainda não há lançamentos para exportar.")
-                                    return@launch
+                    Column {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.Shield,
+                            title = "Exportar Cofre de Backup (.json)",
+                            subtitle = "Salva todo seu histórico + comprovantes (compatível com o site Web)",
+                            onClick = {
+                                scope.launch {
+                                    val uri = viewModel.exportBackupVaultJson(context)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/json"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Salvar Backup BolsoFácil"))
                                 }
-                                val uri = viewModel.exportAllTransactionsCsv(context)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/csv"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsActionRow(
+                            icon = Icons.Rounded.FileUpload,
+                            title = "Restaurar Backup (.json)",
+                            subtitle = "Mescla um backup salvo sem apagar seus dados atuais",
+                            onClick = {
+                                restoreBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                            },
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsActionRow(
+                            icon = Icons.Rounded.FileDownload,
+                            title = "Exportar Extrato Completo (CSV)",
+                            subtitle = "${state.totalTransactionsCount} lançamento(s) prontos para planilha",
+                            onClick = {
+                                scope.launch {
+                                    if (state.totalTransactionsCount == 0) {
+                                        snackbarHostState.showSnackbar("Ainda não há lançamentos para exportar.")
+                                        return@launch
+                                    }
+                                    val uri = viewModel.exportAllTransactionsCsv(context)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Compartilhar extrato CSV"))
                                 }
-                                context.startActivity(Intent.createChooser(intent, "Compartilhar extrato CSV"))
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
 

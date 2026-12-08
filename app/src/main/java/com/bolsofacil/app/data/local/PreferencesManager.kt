@@ -22,6 +22,7 @@ data class CloudSessionInfo(
     val username: String = "",
     val email: String = "",
     val lastSyncMillis: Long = 0L,
+    val autoSyncEnabled: Boolean = true,
 ) {
     val isLoggedIn: Boolean get() = authToken.isNotBlank()
 }
@@ -40,7 +41,9 @@ class PreferencesManager(private val context: Context) {
         val USERNAME = stringPreferencesKey("cloud_username")
         val USER_EMAIL = stringPreferencesKey("cloud_user_email")
         val LAST_SYNC_MILLIS = longPreferencesKey("cloud_last_sync_millis")
+        val AUTO_SYNC_ENABLED = booleanPreferencesKey("cloud_auto_sync_enabled")
         val DELETED_CLIENT_UIDS = stringSetPreferencesKey("deleted_client_uids")
+        val UPLOADED_RECEIPT_UIDS = stringSetPreferencesKey("uploaded_receipt_client_uids")
     }
 
     val monthlyBudgetCents: Flow<Long> = context.dataStore.data.map { prefs ->
@@ -65,6 +68,7 @@ class PreferencesManager(private val context: Context) {
             username = prefs[Keys.USERNAME] ?: "",
             email = prefs[Keys.USER_EMAIL] ?: "",
             lastSyncMillis = prefs[Keys.LAST_SYNC_MILLIS] ?: 0L,
+            autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: true,
         )
     }
 
@@ -84,6 +88,12 @@ class PreferencesManager(private val context: Context) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.HIDE_VALUES] ?: false
             prefs[Keys.HIDE_VALUES] = !current
+        }
+    }
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUTO_SYNC_ENABLED] = enabled
         }
     }
 
@@ -110,6 +120,9 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.USER_NAME] = name
             prefs[Keys.USERNAME] = username
             prefs[Keys.USER_EMAIL] = email
+            if (prefs[Keys.AUTO_SYNC_ENABLED] == null) {
+                prefs[Keys.AUTO_SYNC_ENABLED] = true
+            }
         }
     }
 
@@ -120,6 +133,7 @@ class PreferencesManager(private val context: Context) {
             prefs[Keys.USER_NAME] = ""
             prefs[Keys.USERNAME] = ""
             prefs[Keys.USER_EMAIL] = ""
+            prefs[Keys.UPLOADED_RECEIPT_UIDS] = emptySet()
         }
     }
 
@@ -143,6 +157,25 @@ class PreferencesManager(private val context: Context) {
     suspend fun clearDeletedClientUids() {
         context.dataStore.edit { prefs ->
             prefs[Keys.DELETED_CLIENT_UIDS] = emptySet()
+        }
+    }
+
+    suspend fun getUploadedReceiptUids(): Set<String> =
+        context.dataStore.data.first()[Keys.UPLOADED_RECEIPT_UIDS] ?: emptySet()
+
+    suspend fun markReceiptsUploaded(uids: Collection<String>) {
+        if (uids.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.UPLOADED_RECEIPT_UIDS] ?: emptySet()
+            prefs[Keys.UPLOADED_RECEIPT_UIDS] = current + uids
+        }
+    }
+
+    suspend fun unmarkReceiptUploaded(uid: String) {
+        if (uid.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.UPLOADED_RECEIPT_UIDS] ?: emptySet()
+            prefs[Keys.UPLOADED_RECEIPT_UIDS] = current - uid
         }
     }
 }

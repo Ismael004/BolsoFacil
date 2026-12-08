@@ -41,7 +41,6 @@ abstract class BolsoFacilDatabase : RoomDatabase() {
                     "bolso_facil.db",
                 )
                     .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration()
                     .build()
                     .also { instance = it }
             }

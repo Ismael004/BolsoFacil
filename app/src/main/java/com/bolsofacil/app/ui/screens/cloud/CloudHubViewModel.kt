@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 data class CloudHubUiState(
     val session: CloudSessionInfo = CloudSessionInfo(),
     val isBusy: Boolean = false,
+    val isAutoSyncing: Boolean = false,
     val families: List<RemoteFamilyGroup> = emptyList(),
     val feedPosts: List<RemoteFeedPost> = emptyList(),
 )
@@ -33,6 +34,7 @@ class CloudHubViewModel(
     private val repository: ExpenseRepository,
     private val preferencesManager: PreferencesManager,
     private val apiClient: BolsoFacilApiClient,
+    isAutoSyncingFlow: StateFlow<Boolean>,
 ) : ViewModel() {
 
     private val isBusy = MutableStateFlow(false)
@@ -45,12 +47,14 @@ class CloudHubViewModel(
     val uiState: StateFlow<CloudHubUiState> = combine(
         preferencesManager.cloudSession,
         isBusy,
+        isAutoSyncingFlow,
         families,
         feedPosts,
-    ) { session, busy, fams, posts ->
+    ) { session, busy, autoSyncing, fams, posts ->
         CloudHubUiState(
             session = session,
             isBusy = busy,
+            isAutoSyncing = autoSyncing,
             families = fams,
             feedPosts = posts,
         )
@@ -63,6 +67,15 @@ class CloudHubViewModel(
     fun updateServerUrl(url: String) {
         viewModelScope.launch {
             preferencesManager.setServerUrl(url)
+        }
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesManager.setAutoSyncEnabled(enabled)
+            if (enabled) {
+                syncNow(silent = true)
+            }
         }
     }
 
@@ -80,7 +93,7 @@ class CloudHubViewModel(
                     email = res.email,
                 )
             }.onSuccess {
-                _messages.emit("Conectado com sucesso! Sincronizando dados...")
+                _messages.emit("Conectado! Mesclando seu histórico local com a nuvem...")
                 isBusy.value = false
                 syncNow()
                 refreshFamiliesAndFeed()
@@ -105,7 +118,7 @@ class CloudHubViewModel(
                     email = res.email,
                 )
             }.onSuccess {
-                _messages.emit("Conta criada! Sincronizando seus lançamentos...")
+                _messages.emit("Conta criada! Salvando seu histórico local na nuvem...")
                 isBusy.value = false
                 syncNow()
                 refreshFamiliesAndFeed()
@@ -121,23 +134,27 @@ class CloudHubViewModel(
             preferencesManager.clearCloudAuth()
             families.value = emptyList()
             feedPosts.value = emptyList()
-            _messages.emit("Sessão desconectada. Seus dados locais continuam salvos.")
+            _messages.emit("Sessão desconectada. Todo o seu histórico local continua salvo no celular.")
         }
     }
 
-    fun syncNow() {
+    fun syncNow(silent: Boolean = false) {
         viewModelScope.launch {
-            isBusy.value = true
+            if (!silent) isBusy.value = true
             repository.syncBidirectional(apiClient)
                 .onSuccess { res ->
-                    _messages.emit(
-                        "Sincronização concluída! ${res.syncedTransactionsCount} lançamento(s) atualizado(s)."
-                    )
+                    if (!silent) {
+                        _messages.emit(
+                            "Sincronizado! ${res.syncedTransactionsCount} lançamento(s) preservados entre celular e site."
+                        )
+                    }
                 }
                 .onFailure { err ->
-                    _messages.emit(err.message ?: "Falha ao sincronizar com o site.")
+                    if (!silent) {
+                        _messages.emit(err.message ?: "Falha ao sincronizar com o site.")
+                    }
                 }
-            isBusy.value = false
+            if (!silent) isBusy.value = false
         }
     }
 
@@ -158,20 +175,35 @@ class CloudHubViewModel(
         }
     }
 
-    fun createFamily(name: String, groupType: String) {
+    fun createFamily(name: String, groupType: String, pixKey: String = "") {
         viewModelScope.launch {
             val s = preferencesManager.cloudSession.first()
             if (!s.isLoggedIn) return@launch
             isBusy.value = true
             runCatching {
-                apiClient.createFamily(s.serverUrl, s.authToken, name, groupType)
+                apiClient.createFamily(s.serverUrl, s.authToken, name, groupType, pixKey)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Família ou grupo criado com sucesso!")
+                _messages.emit("Grupo criado com sucesso!")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao criar grupo.")
             }
             isBusy.value = false
+        }
+    }
+
+    fun updateFamilyPixKey(familyId: Long, pixKey: String) {
+        viewModelScope.launch {
+            val s = preferencesManager.cloudSession.first()
+            if (!s.isLoggedIn) return@launch
+            runCatching {
+                apiClient.updateFamilyPixKey(s.serverUrl, s.authToken, familyId, pixKey)
+                families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
+            }.onSuccess {
+                _messages.emit("Chave PIX do grupo salva!")
+            }.onFailure { err ->
+                _messages.emit(err.message ?: "Erro ao salvar chave PIX.")
+            }
         }
     }
 
@@ -184,7 +216,7 @@ class CloudHubViewModel(
                 apiClient.joinFamily(s.serverUrl, s.authToken, inviteCode)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Você entrou no grupo com sucesso!")
+                _messages.emit("Você entrou no grupo!")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Código inválido.")
             }
@@ -201,7 +233,7 @@ class CloudHubViewModel(
                 apiClient.deleteFamily(s.serverUrl, s.authToken, familyId)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Família apagada com sucesso.")
+                _messages.emit("Família apagada.")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao apagar família.")
             }
@@ -241,9 +273,9 @@ class CloudHubViewModel(
                 )
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Gasto compartilhado salvo na família!")
+                _messages.emit("Publicado no mural do grupo!")
             }.onFailure { err ->
-                _messages.emit(err.message ?: "Erro ao salvar gasto compartilhado.")
+                _messages.emit(err.message ?: "Erro ao salvar divisão.")
             }
             isBusy.value = false
         }
@@ -279,7 +311,7 @@ class CloudHubViewModel(
                 apiClient.excludeMemberFromBill(s.serverUrl, s.authToken, familyId, billId, memberUserId)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Integrante removido da compra e valores recalculados!")
+                _messages.emit("Integrante removido da divisão e valores recalculados!")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao excluir integrante.")
             }
@@ -291,10 +323,22 @@ class CloudHubViewModel(
             val s = preferencesManager.cloudSession.first()
             if (!s.isLoggedIn) return@launch
             runCatching {
-                apiClient.sendFamilyCharge(s.serverUrl, s.authToken, familyId, targetUserId, billId)
+                val (_, emailCount) = apiClient.sendFamilyCharge(
+                    serverUrl = s.serverUrl,
+                    token = s.authToken,
+                    familyId = familyId,
+                    targetUserId = targetUserId,
+                    billId = billId,
+                    sendEmail = true,
+                )
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
-            }.onSuccess {
-                _messages.emit("Cobrança amigável enviada no BolsoFácil!")
+                emailCount
+            }.onSuccess { emailCount ->
+                if (emailCount > 0) {
+                    _messages.emit("Aviso enviado no app + E-mail disparado com sucesso!")
+                } else {
+                    _messages.emit("Aviso de cobrança enviado no BolsoFácil!")
+                }
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao enviar cobrança.")
             }
@@ -324,7 +368,7 @@ class CloudHubViewModel(
                 apiClient.confirmFamilyShare(s.serverUrl, s.authToken, familyId, billId, memberUserId)
                 families.value = apiClient.fetchFamilies(s.serverUrl, s.authToken)
             }.onSuccess {
-                _messages.emit("Pagamento confirmado pelo Autor!")
+                _messages.emit("Pagamento confirmado!")
             }.onFailure { err ->
                 _messages.emit(err.message ?: "Erro ao confirmar pagamento.")
             }
@@ -394,9 +438,10 @@ class CloudHubViewModel(
         private val repository: ExpenseRepository,
         private val preferencesManager: PreferencesManager,
         private val apiClient: BolsoFacilApiClient,
+        private val isAutoSyncingFlow: StateFlow<Boolean>,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            CloudHubViewModel(repository, preferencesManager, apiClient) as T
+            CloudHubViewModel(repository, preferencesManager, apiClient, isAutoSyncingFlow) as T
     }
 }

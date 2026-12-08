@@ -1,6 +1,11 @@
 package com.bolsofacil.app.ui.screens.cloud
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -26,14 +33,17 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +56,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,13 +76,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -80,9 +99,16 @@ import com.bolsofacil.app.ui.theme.ExpenseRed
 import com.bolsofacil.app.ui.theme.IncomeGreen
 import com.bolsofacil.app.ui.theme.WarningAmber
 import com.bolsofacil.app.util.CurrencyFormatter
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun parseCssColorSafe(hex: String): Color {
+    return runCatching {
+        Color(android.graphics.Color.parseColor(hex))
+    }.getOrDefault(Color(0xFF11C76F))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,7 +133,7 @@ fun CloudSyncScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sincronização Web & Conta") },
+                title = { Text("Sincronização Automática & Conta") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar")
@@ -125,6 +151,29 @@ fun CloudSyncScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "Histórico 100% protegido: ao conectar sua conta, todos os lançamentos e recibos já salvos no celular são mantidos e mesclados automaticamente com a nuvem.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -133,9 +182,9 @@ fun CloudSyncScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Endereço do Servidor Web", style = MaterialTheme.typography.titleMedium)
+                        Text("Endereço do seu Site Oficial", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Emulador Android: http://10.0.2.2:3333 • Celular no Wi-Fi: use o IP mostrado no terminal do servidor.",
+                            text = "Cole o link https://...onrender.com do seu site (na aba Conta do site há um botão 'Copiar URL').",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -145,7 +194,7 @@ fun CloudSyncScreen(
                                 serverUrl = it
                                 viewModel.updateServerUrl(it)
                             },
-                            label = { Text("URL do Servidor") },
+                            label = { Text("URL do Servidor (ex: https://bolsofacil.onrender.com)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -161,7 +210,7 @@ fun CloudSyncScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -173,7 +222,7 @@ fun CloudSyncScreen(
                                     tint = IncomeGreen,
                                     modifier = Modifier.size(28.dp),
                                 )
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${state.session.userName} (@${state.session.username})",
                                         style = MaterialTheme.typography.titleMedium,
@@ -186,20 +235,56 @@ fun CloudSyncScreen(
                                 }
                             }
 
-                            if (state.session.lastSyncMillis > 0L) {
+                            HorizontalDivider()
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Sincronização Automática",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = "Sincroniza sozinho ao abrir, lançar gastos ou reconectar na internet",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = state.session.autoSyncEnabled,
+                                    onCheckedChange = viewModel::setAutoSyncEnabled,
+                                )
+                            }
+
+                            if (state.isAutoSyncing) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                    Text(
+                                        text = "Sincronizando automaticamente em segundo plano...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            } else if (state.session.lastSyncMillis > 0L) {
                                 val fmt = remember {
-                                    SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
+                                    SimpleDateFormat("dd/MM/yyyy 'às' HH:mm:ss", Locale("pt", "BR"))
                                 }
                                 Text(
                                     text = "Última sincronização: ${fmt.format(Date(state.session.lastSyncMillis))}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = IncomeGreen,
                                 )
                             }
 
                             Button(
-                                onClick = viewModel::syncNow,
-                                enabled = !state.isBusy,
+                                onClick = { viewModel.syncNow(silent = false) },
+                                enabled = !state.isBusy && !state.isAutoSyncing,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 if (state.isBusy) {
@@ -211,7 +296,7 @@ fun CloudSyncScreen(
                                 } else {
                                     Icon(Icons.Rounded.CloudSync, contentDescription = null)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Sincronizar Agora com o Site")
+                                    Text("Forçar Sincronização Agora")
                                 }
                             }
 
@@ -219,7 +304,7 @@ fun CloudSyncScreen(
                                 onClick = viewModel::logout,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Desconectar conta")
+                                Text("Desconectar conta (mantém histórico no celular)")
                             }
                         }
                     }
@@ -292,7 +377,7 @@ fun CloudSyncScreen(
                                 enabled = !state.isBusy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(if (isRegister) "Criar conta e sincronizar" else "Entrar e sincronizar")
+                                Text(if (isRegister) "Criar conta e ativar auto-sync" else "Entrar e ativar auto-sync")
                             }
                         }
                     }
@@ -310,10 +395,21 @@ fun FamilyMobileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
+    var selectedFamilyId by remember { mutableStateOf<Long?>(null) }
+    var kindFilter by remember { mutableStateOf("ALL") }
+    var memberFilterId by remember { mutableStateOf<Long?>(null) }
 
     var showCreateGroup by remember { mutableStateOf(false) }
     var groupName by remember { mutableStateOf("") }
+    var groupPixKey by remember { mutableStateOf("") }
+
+    var showJoinDialog by remember { mutableStateOf(false) }
     var joinCode by remember { mutableStateOf("") }
+
+    var editingPixFamily by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
     var addingBillFamilyId by remember { mutableStateOf<Long?>(null) }
     var billExpenseKind by remember { mutableStateOf("MONTHLY_ESSENTIAL") }
@@ -333,12 +429,19 @@ fun FamilyMobileScreen(
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
+    val activeFam = remember(state.families, selectedFamilyId) {
+        state.families.firstOrNull { it.id == selectedFamilyId } ?: state.families.firstOrNull()
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Família & Divisão") },
+                title = { Text("Família") },
                 actions = {
                     if (state.session.isLoggedIn) {
+                        TextButton(onClick = { showJoinDialog = true }) {
+                            Text("Código")
+                        }
                         IconButton(onClick = viewModel::refreshFamiliesAndFeed) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Atualizar")
                         }
@@ -351,7 +454,7 @@ fun FamilyMobileScreen(
                 ExtendedFloatingActionButton(
                     onClick = { showCreateGroup = true },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Nova família") },
+                    text = { Text("Novo grupo") },
                 )
             }
         },
@@ -367,12 +470,35 @@ fun FamilyMobileScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.Groups,
                     title = "Conecte sua conta para usar Família",
-                    subtitle = "Divida gastos mensais, comida da noite entre quem comeu, compras longas parceladas e envie cobranças.",
+                    subtitle = "Divida contas fixas, a pizza da noite entre quem comeu, compras parceladas e cobre por e-mail.",
                     actionLabel = "Conectar Conta BolsoFácil",
                     onActionClick = onOpenCloudSync,
                 )
             }
+        } else if (activeFam == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                EmptyStateView(
+                    icon = Icons.Rounded.Groups,
+                    title = "Seu espaço de Família & Casa",
+                    subtitle = "Crie um grupo para sua família ou entre com um código de convite.",
+                    actionLabel = "Criar meu grupo",
+                    onActionClick = { showCreateGroup = true },
+                )
+            }
         } else {
+            val filteredBills = remember(activeFam, kindFilter, memberFilterId) {
+                activeFam.bills.filter { b ->
+                    val kindOk = kindFilter == "ALL" || b.expenseKind == kindFilter
+                    val memOk = memberFilterId == null || b.shares.any { it.userId == memberFilterId }
+                    kindOk && memOk
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -380,49 +506,370 @@ fun FamilyMobileScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = joinCode,
-                                onValueChange = { joinCode = it },
-                                label = { Text("Código convite (BF-XXXXX)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(
-                                onClick = {
-                                    if (joinCode.isNotBlank()) {
-                                        viewModel.joinFamily(joinCode)
-                                        joinCode = ""
-                                    }
-                                },
-                            ) {
-                                Text("Entrar")
+                // Group Switcher Row
+                if (state.families.size > 1) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.families, key = { it.id }) { f ->
+                                FilterChip(
+                                    selected = f.id == activeFam.id,
+                                    onClick = {
+                                        selectedFamilyId = f.id
+                                        memberFilterId = null
+                                    },
+                                    label = { Text(f.name, fontWeight = FontWeight.Bold) },
+                                )
                             }
                         }
                     }
                 }
 
-                if (state.families.isEmpty()) {
+                // 1. FACEBOOK-INSPIRED GROUP COVER CARD
+                item {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFF073B30),
+                                                Color(0xFF0D6859),
+                                                Color(0xFF11C76F),
+                                            )
+                                        )
+                                    )
+                                    .padding(18.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color.White.copy(alpha = 0.2f),
+                                            modifier = Modifier.clickable {
+                                                clipboard.setText(AnnotatedString(activeFam.inviteCode))
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Código ${activeFam.inviteCode} copiado!")
+                                                }
+                                            },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ContentCopy,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Text(
+                                                    text = "Convite: ${activeFam.inviteCode}",
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                )
+                                            }
+                                        }
+
+                                        if (activeFam.isCurrentUserAuthor) {
+                                            IconButton(
+                                                onClick = { viewModel.deleteFamily(activeFam.id) },
+                                                modifier = Modifier.size(30.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Apagar família",
+                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = activeFam.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    )
+                                    if (activeFam.description.isNotBlank()) {
+                                        Text(
+                                            text = activeFam.description,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${activeFam.memberCount} pessoas • Pago ${CurrencyFormatter.formatCents(activeFam.confirmedMonthCents)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IncomeGreen,
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.clickable {
+                                            if (activeFam.pixKey.isNotBlank()) {
+                                                clipboard.setText(AnnotatedString(activeFam.pixKey))
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Chave PIX copiada!")
+                                                }
+                                            } else {
+                                                editingPixFamily = activeFam.id to ""
+                                            }
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Key,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = if (activeFam.pixKey.isNotBlank()) "PIX: ${activeFam.pixKey}" else "Definir PIX",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Filter Tabs
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "ALL" to "Mural (${activeFam.bills.size})",
+                                        "MONTHLY_ESSENTIAL" to "Fixas",
+                                        "MONTHLY_VARIABLE" to "Variáveis",
+                                        "FOOD_SPLIT" to "Comida à Noite",
+                                        "LONG_TERM" to "Parcelados",
+                                    ).forEach { (key, label) ->
+                                        item {
+                                            FilterChip(
+                                                selected = kindFilter == key,
+                                                onClick = { kindFilter = key },
+                                                label = { Text(label) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. STORIES-STYLE INTERACTIVE MEMBER CARDS
+                if (activeFam.memberBalances.isNotEmpty()) {
                     item {
-                        EmptyStateView(
-                            icon = Icons.Rounded.Groups,
-                            title = "Nenhuma família ainda",
-                            subtitle = "Crie sua família permanente ou entre usando o código de convite.",
-                            actionLabel = "Criar Família / Grupo",
-                            onActionClick = { showCreateGroup = true },
-                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(activeFam.memberBalances, key = { it.userId }) { mb ->
+                                val isMe = mb.userId == state.session.userId
+                                val isSelected = memberFilterId == mb.userId
+                                val ringColor = when {
+                                    mb.openCents > 0L -> ExpenseRed
+                                    mb.waitingCents > 0L -> WarningAmber
+                                    else -> IncomeGreen
+                                }
+                                val firstName = mb.name.trim().substringBefore(" ")
+
+                                Card(
+                                    shape = RoundedCornerShape(18.dp),
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .width(126.dp)
+                                        .clickable {
+                                            memberFilterId = if (isSelected) null else mb.userId
+                                        },
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(11.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .border(2.5.dp, ringColor, CircleShape)
+                                                .padding(4.dp)
+                                                .clip(CircleShape)
+                                                .background(parseCssColorSafe(mb.avatarColor)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = mb.name.take(1).uppercase(),
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                        }
+
+                                        Text(
+                                            text = if (isMe) "$firstName (Você)" else firstName,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+
+                                        Text(
+                                            text = when {
+                                                mb.openCents > 0L -> "Falta ${CurrencyFormatter.formatCents(mb.openCents)}"
+                                                mb.waitingCents > 0L -> "Confirmar"
+                                                else -> "Em dia ✓"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ringColor,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                        )
+
+                                        if (!isMe && mb.openCents > 0L) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        viewModel.sendCharge(activeFam.id, mb.userId, null)
+                                                    },
+                                            ) {
+                                                Text(
+                                                    text = "Cobrar",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.padding(vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. FACEBOOK-STYLE QUICK COMPOSER CARD
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        billExpenseKind = "FOOD_SPLIT"
+                                        billTitle = ""
+                                        billAmount = ""
+                                        billInstallments = 4
+                                        selectedParticipantIds = activeFam.members.map { it.userId }.toSet()
+                                        markPayerPaid = true
+                                        addingBillFamilyId = activeFam.id
+                                    },
+                            ) {
+                                Text(
+                                    text = "O que vocês vão dividir hoje? (Pizza, Luz, Micro-ondas...)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                )
+                            }
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                listOf(
+                                    "MONTHLY_ESSENTIAL" to "+ Fixa",
+                                    "MONTHLY_VARIABLE" to "+ Variável",
+                                    "FOOD_SPLIT" to "+ Comida",
+                                    "LONG_TERM" to "+ Parcelado",
+                                ).forEach { (kind, label) ->
+                                    TextButton(
+                                        onClick = {
+                                            billExpenseKind = kind
+                                            billTitle = ""
+                                            billAmount = ""
+                                            billInstallments = 4
+                                            selectedParticipantIds = activeFam.members.map { it.userId }.toSet()
+                                            markPayerPaid = (kind == "FOOD_SPLIT")
+                                            addingBillFamilyId = activeFam.id
+                                        },
+                                    ) {
+                                        Text(label, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. MURAL CARDS
+                if (filteredBills.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        ) {
+                            Text(
+                                text = "Nenhuma divisão nesta aba ainda. Toque na barra acima para lançar!",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                            )
+                        }
                     }
                 } else {
-                    items(state.families, key = { it.id }) { fam ->
+                    items(filteredBills, key = { it.id }) { bill ->
+                        val kindLabel = when (bill.expenseKind) {
+                            "FOOD_SPLIT" -> "Comida à Noite"
+                            "LONG_TERM" -> "Parcelado"
+                            "MONTHLY_VARIABLE" -> "Variável"
+                            else -> "Conta Fixa"
+                        }
+                        val progress = if (bill.totalAmountCents > 0L) {
+                            (bill.confirmedCents.toFloat() / bill.totalAmountCents.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -434,203 +881,151 @@ fun FamilyMobileScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(fam.name, style = MaterialTheme.typography.titleLarge)
                                         Text(
-                                            text = "Convite: ${fam.inviteCode} • ${fam.memberCount} integrante(s)",
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            text = bill.title,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        )
+                                        Text(
+                                            text = "$kindLabel • ${bill.shares.size} na divisão" +
+                                                if (bill.paidByName.isNotBlank()) " • Pago por ${bill.paidByName}" else "",
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    Text(
+                                        text = CurrencyFormatter.formatCents(bill.totalAmountCents),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    )
+                                }
+
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = IncomeGreen,
+                                )
+
+                                bill.shares.forEach { s ->
+                                    val isMe = s.userId == state.session.userId
+                                    val canManage = activeFam.isCurrentUserAuthor || bill.canCurrentUserManage
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                                     ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                billExpenseKind = "MONTHLY_ESSENTIAL"
-                                                billTitle = ""
-                                                billAmount = ""
-                                                billInstallments = 4
-                                                selectedParticipantIds = fam.members.map { it.userId }.toSet()
-                                                markPayerPaid = false
-                                                addingBillFamilyId = fam.id
-                                            },
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Text("+ Gasto")
-                                        }
-                                        if (fam.isCurrentUserAuthor) {
-                                            IconButton(
-                                                onClick = { viewModel.deleteFamily(fam.id) },
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Apagar família",
-                                                    tint = ExpenseRed,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Total: ${CurrencyFormatter.formatCents(fam.totalMonthCents)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                    Text(
-                                        text = "Pago: ${CurrencyFormatter.formatCents(fam.confirmedMonthCents)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = IncomeGreen,
-                                    )
-                                }
-
-                                fam.bills.forEach { bill ->
-                                    val kindLabel = when (bill.expenseKind) {
-                                        "FOOD_SPLIT" -> "Comida / Noite"
-                                        "LONG_TERM" -> "Compra Longa"
-                                        "MONTHLY_VARIABLE" -> "Mensal Variável"
-                                        else -> "Mensal Obrigatório"
-                                    }
-                                    HorizontalDivider()
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = bill.title,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                )
-                                                Text(
-                                                    text = "$kindLabel • Pago ${CurrencyFormatter.formatCents(bill.confirmedCents)}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Text(
-                                                text = CurrencyFormatter.formatCents(bill.totalAmountCents),
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            )
-                                        }
-
-                                        bill.shares.forEach { s ->
-                                            val isMe = s.userId == state.session.userId
-                                            val canManage = fam.isCurrentUserAuthor || bill.canCurrentUserManage
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        val instInfo = if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
-                                                            " (${s.paidInstallments}/${s.installmentsTotal}x)"
-                                                        } else ""
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    val instInfo = if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
+                                                        " (${s.paidInstallments}/${s.installmentsTotal}x)"
+                                                    } else ""
+                                                    Text(
+                                                        text = "${s.userName}: ${CurrencyFormatter.formatCents(s.amountCents)}$instInfo",
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                    )
+                                                    if (s.paidAmountCents > 0 && s.status != "CONFIRMED") {
                                                         Text(
-                                                            text = "${s.userName}: ${CurrencyFormatter.formatCents(s.amountCents)}$instInfo",
-                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            text = "Pagou ${CurrencyFormatter.formatCents(s.paidAmountCents)} • falta ${CurrencyFormatter.formatCents(s.remainingCents)}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = IncomeGreen,
                                                         )
-                                                        if (s.paidAmountCents > 0 && s.status != "CONFIRMED") {
-                                                            Text(
-                                                                text = "Já pagou ${CurrencyFormatter.formatCents(s.paidAmountCents)} • falta ${CurrencyFormatter.formatCents(s.remainingCents)}",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = IncomeGreen,
-                                                            )
-                                                        }
-                                                    }
-
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        when (s.status) {
-                                                            "CONFIRMED" -> Text(
-                                                                text = "Pago ✓",
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = IncomeGreen,
-                                                            )
-                                                            "WAITING_AUTHOR" -> {
-                                                                if (canManage) {
-                                                                    TextButton(
-                                                                        onClick = {
-                                                                            viewModel.confirmShare(fam.id, bill.id, s.userId)
-                                                                        },
-                                                                    ) { Text("Confirmar") }
-                                                                } else {
-                                                                    Text(
-                                                                        text = "Aguardando",
-                                                                        style = MaterialTheme.typography.labelMedium,
-                                                                        color = WarningAmber,
-                                                                    )
-                                                                }
-                                                            }
-                                                            else -> {
-                                                                if (!isMe) {
-                                                                    IconButton(
-                                                                        onClick = {
-                                                                            viewModel.sendCharge(fam.id, s.userId, bill.id)
-                                                                        },
-                                                                    ) {
-                                                                        Icon(
-                                                                            imageVector = Icons.Rounded.NotificationsActive,
-                                                                            contentDescription = "Cobrar",
-                                                                            tint = WarningAmber,
-                                                                            modifier = Modifier.size(18.dp),
-                                                                        )
-                                                                    }
-                                                                }
-                                                                if (isMe || canManage) {
-                                                                    TextButton(
-                                                                        onClick = {
-                                                                            viewModel.payShare(fam.id, bill.id, s.userId)
-                                                                        },
-                                                                    ) {
-                                                                        Text(
-                                                                            if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
-                                                                                "Pagar 1x"
-                                                                            } else {
-                                                                                "Paguei"
-                                                                            }
-                                                                        )
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        if (canManage && bill.shares.size > 1) {
-                                                            IconButton(
-                                                                onClick = {
-                                                                    viewModel.excludeMemberFromBill(fam.id, bill.id, s.userId)
-                                                                },
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.PersonRemove,
-                                                                    contentDescription = "Excluir da compra",
-                                                                    tint = ExpenseRed,
-                                                                    modifier = Modifier.size(18.dp),
-                                                                )
-                                                            }
-                                                        }
                                                     }
                                                 }
 
-                                                if (bill.expenseKind == "LONG_TERM" && s.status != "CONFIRMED" && (isMe || canManage)) {
-                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        listOf(1, 2, 3, 4, 6, 10, 12).forEach { n ->
-                                                            if (n >= s.paidInstallments + 1) {
-                                                                FilterChip(
-                                                                    selected = s.installmentsTotal == n,
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    when (s.status) {
+                                                        "CONFIRMED" -> Text(
+                                                            text = "Pago ✓",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = IncomeGreen,
+                                                        )
+                                                        "WAITING_AUTHOR" -> {
+                                                            if (canManage) {
+                                                                TextButton(
                                                                     onClick = {
-                                                                        viewModel.updateInstallments(fam.id, bill.id, s.userId, n)
+                                                                        viewModel.confirmShare(activeFam.id, bill.id, s.userId)
                                                                     },
-                                                                    label = { Text(if (n == 1) "À vista" else "${n}x") },
+                                                                ) { Text("Confirmar") }
+                                                            } else {
+                                                                Text(
+                                                                    text = "Confirmando",
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = WarningAmber,
                                                                 )
                                                             }
+                                                        }
+                                                        else -> {
+                                                            if (!isMe) {
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        viewModel.sendCharge(activeFam.id, s.userId, bill.id)
+                                                                    },
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Mail,
+                                                                        contentDescription = "Cobrar por aviso e e-mail",
+                                                                        tint = WarningAmber,
+                                                                        modifier = Modifier.size(19.dp),
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (isMe || canManage) {
+                                                                TextButton(
+                                                                    onClick = {
+                                                                        viewModel.payShare(activeFam.id, bill.id, s.userId)
+                                                                    },
+                                                                ) {
+                                                                    Text(
+                                                                        if (bill.expenseKind == "LONG_TERM" && s.installmentsTotal > 1) {
+                                                                            "Pagar 1x"
+                                                                        } else {
+                                                                            "Já paguei"
+                                                                        }
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if (canManage && bill.shares.size > 1) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                viewModel.excludeMemberFromBill(activeFam.id, bill.id, s.userId)
+                                                            },
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.PersonRemove,
+                                                                contentDescription = "Tirar da divisão",
+                                                                tint = ExpenseRed,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (bill.expenseKind == "LONG_TERM" && s.status != "CONFIRMED" && (isMe || canManage)) {
+                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    listOf(1, 2, 3, 4, 6, 10, 12).forEach { n ->
+                                                        if (n >= s.paidInstallments + 1) {
+                                                            FilterChip(
+                                                                selected = s.installmentsTotal == n,
+                                                                onClick = {
+                                                                    viewModel.updateInstallments(activeFam.id, bill.id, s.userId, n)
+                                                                },
+                                                                label = { Text(if (n == 1) "À vista" else "${n}x") },
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -646,16 +1041,15 @@ fun FamilyMobileScreen(
         }
     }
 
-    if (showCreateGroup) {
+    if (showJoinDialog) {
         AlertDialog(
-            onDismissRequest = { showCreateGroup = false },
-            title = { Text("Criar Família ou Grupo") },
+            onDismissRequest = { showJoinDialog = false },
+            title = { Text("Entrar com código") },
             text = {
                 OutlinedTextField(
-                    value = groupName,
-                    onValueChange = { groupName = it },
-                    label = { Text("Nome da família") },
-                    placeholder = { Text("Ex: Família Silva ou Nossa Casa") },
+                    value = joinCode,
+                    onValueChange = { joinCode = it },
+                    label = { Text("Código do grupo (ex: BF-9X2K1)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -663,9 +1057,78 @@ fun FamilyMobileScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        if (joinCode.isNotBlank()) {
+                            viewModel.joinFamily(joinCode)
+                            joinCode = ""
+                            showJoinDialog = false
+                        }
+                    },
+                ) { Text("Entrar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJoinDialog = false }) { Text("Cancelar") }
+            },
+        )
+    }
+
+    editingPixFamily?.let { (famId, currentPix) ->
+        var draft by remember(famId) { mutableStateOf(currentPix) }
+        AlertDialog(
+            onDismissRequest = { editingPixFamily = null },
+            title = { Text("Chave PIX do grupo") },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("CPF, celular, e-mail ou chave") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateFamilyPixKey(famId, draft)
+                        editingPixFamily = null
+                    },
+                ) { Text("Salvar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPixFamily = null }) { Text("Cancelar") }
+            },
+        )
+    }
+
+    if (showCreateGroup) {
+        AlertDialog(
+            onDismissRequest = { showCreateGroup = false },
+            title = { Text("Novo Grupo da Família") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = groupName,
+                        onValueChange = { groupName = it },
+                        label = { Text("Nome do grupo") },
+                        placeholder = { Text("Ex: Família Silva ou Nossa Casa") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = groupPixKey,
+                        onValueChange = { groupPixKey = it },
+                        label = { Text("Chave PIX padrão (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
                         if (groupName.isNotBlank()) {
-                            viewModel.createFamily(groupName.trim(), "FAMILY")
+                            viewModel.createFamily(groupName.trim(), "FAMILY", groupPixKey.trim())
                             groupName = ""
+                            groupPixKey = ""
                             showCreateGroup = false
                         }
                     },
@@ -678,10 +1141,10 @@ fun FamilyMobileScreen(
     }
 
     addingBillFamilyId?.let { famId ->
-        val activeFam = state.families.find { it.id == famId }
+        val famForBill = state.families.find { it.id == famId }
         AlertDialog(
             onDismissRequest = { addingBillFamilyId = null },
-            title = { Text("Novo Gasto na Família") },
+            title = { Text("Nova Divisão no Grupo") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -689,10 +1152,10 @@ fun FamilyMobileScreen(
                 ) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
-                            "MONTHLY_ESSENTIAL" to "Obrigatório",
+                            "MONTHLY_ESSENTIAL" to "Fixa",
                             "MONTHLY_VARIABLE" to "Variável",
-                            "FOOD_SPLIT" to "Comida / Noite",
-                            "LONG_TERM" to "Compra Longa",
+                            "FOOD_SPLIT" to "Comida à Noite",
+                            "LONG_TERM" to "Parcelado",
                         ).forEach { (key, label) ->
                             FilterChip(
                                 selected = billExpenseKind == key,
@@ -711,10 +1174,10 @@ fun FamilyMobileScreen(
                         label = {
                             Text(
                                 when (billExpenseKind) {
-                                    "FOOD_SPLIT" -> "Comida (ex: Pizza, Hambúrguer)"
-                                    "LONG_TERM" -> "Compra (ex: Micro-ondas)"
+                                    "FOOD_SPLIT" -> "O que pediram? (ex: Pizza)"
+                                    "LONG_TERM" -> "Qual compra? (ex: Micro-ondas)"
                                     "MONTHLY_VARIABLE" -> "Gasto variável (ex: Limpeza)"
-                                    else -> "Gasto obrigatório (ex: Luz, Água)"
+                                    else -> "Conta fixa (ex: Luz, Água)"
                                 }
                             )
                         },
@@ -731,7 +1194,7 @@ fun FamilyMobileScreen(
                     )
 
                     if (billExpenseKind == "LONG_TERM") {
-                        Text("Meses sugeridos (cada um pode alterar o seu):", style = MaterialTheme.typography.labelMedium)
+                        Text("Meses sugeridos (cada um pode mudar o seu):", style = MaterialTheme.typography.labelMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(1, 3, 4, 6, 10, 12).forEach { n ->
                                 FilterChip(
@@ -743,12 +1206,12 @@ fun FamilyMobileScreen(
                         }
                     }
 
-                    if (activeFam != null && activeFam.members.isNotEmpty()) {
+                    if (famForBill != null && famForBill.members.isNotEmpty()) {
                         Text(
-                            text = if (billExpenseKind == "FOOD_SPLIT") "Quem comeu?" else "Quem participa?",
+                            text = if (billExpenseKind == "FOOD_SPLIT") "Quem comeu?" else "Quem entra na divisão?",
                             style = MaterialTheme.typography.labelMedium,
                         )
-                        activeFam.members.forEach { m ->
+                        famForBill.members.forEach { m ->
                             val checked = selectedParticipantIds.contains(m.userId)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
@@ -789,7 +1252,7 @@ fun FamilyMobileScreen(
                         )
                         addingBillFamilyId = null
                     },
-                ) { Text("Salvar") }
+                ) { Text("Publicar") }
             },
             dismissButton = {
                 TextButton(onClick = { addingBillFamilyId = null }) { Text("Cancelar") }
